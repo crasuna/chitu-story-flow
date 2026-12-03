@@ -77,7 +77,7 @@
         if (line) destination.unread = !silent;
       }
     }
-    currentPoint = {sid, pos, vars, input, node: node?.id || null};
+    currentPoint = {sid, pos, vars, input, node: node?.id || null, trail: data().trail, base: data().base};
     if (silent) return;
     data().read[addr] = true;
     if (node) { data().current = node.id; data().seen[node.id] = true; }
@@ -217,6 +217,7 @@
   window.FlowApp = { event, choice, input, jump, reset, loaded, continueGame,
     cancelJump() { ++operation; ui.planning(false); },
     saveContext: () => ({trail: data().trail.slice(), current: data().current, base: data().base}),
+    get position() { return active ? currentPoint : data().resume; },
     get active() { return active; },
     get target() { return destination?.id || null; } };
 })();

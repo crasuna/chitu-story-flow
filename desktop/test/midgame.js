@@ -5,6 +5,10 @@ const loc = () => g().currentLine?.storyId + ':' + g().currentLine?.pos;
 const score = id => FlowEngine.vars()[id] || 0;
 const pending = () => ui().textDif?.visible && ui().textDif.eventData?.mainLine === g().currentLine;
 const choices = [], arrivals = new Set();
+const control = name => document.getElementById("flow-" + name);
+let graph;
+const render = G6.Graph.prototype.render;
+G6.Graph.prototype.render = function() { graph = this; return render.apply(this, arguments); };
 const check = (ok, label) => { if (!ok) throw Error(label + ' @' + loc() + ' / ' + document.querySelector('#flow-notice')?.textContent); };
 async function wait(condition, label, advance = false) {
   const deadline = Date.now() + 45000;
@@ -50,8 +54,31 @@ FlowApp.event = function(sid, pos, code) {
 g().gameMainData.System.StartStoryId = 12;
 check(FlowEngine.restart(), '启动第二章');
 g().quickRun = true;
+async function checkCorridor(parent, option) {
+  await wait(() => FlowState.data.current === "14:8", "两条实际路线在走廊合流", true);
+  await FlowUI.open();
+  const bold = graph.getEdges().filter(item => {
+    const edge = item.getModel();
+    return edge.target === "14:8" && edge.style.lineWidth > 2;
+  });
+  check(bold.length === 1 && bold[0].getModel().source === parent, "仅本次走廊入线加粗");
+  const saved = FlowState.data.resume.key, trail = FlowState.data.trail.join(",");
+  check(control("back").textContent.includes(option), "走廊应显示实际选项");
+  control("back").click();
+  check(control("picker").value === parent && control("answer").textContent.includes(option), "点实际来路");
+  control("decision").click();
+  check(control("picker").value === "12:117" && saved === FlowState.data.resume.key, "查看更早的午宴选择");
+  window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
+  check(!FlowUI.isOpen && trail === FlowState.data.trail.join(",") && loc() === "14:8", "Esc 应返回走廊原画面");
+}
+for (const [pos,index] of [[72,1],[101,0],[117,0],[141,0]]) await pick("12:" + pos,index);
+await checkCorridor("12:141","跟上他们。");
+await visit("12:117");
+check(!FlowRoutes.mapHistory(FlowApp.position, FlowState.points, FlowState.data.read).nodes.has("12:121"), "从岔口继续须截断原路线");
+await pick("12:117",1); await pick("12:193",0);
+await checkCorridor("12:193","和她一起冲出去，跟上金忠祥。");
+check(FlowState.data.seen["12:121"], "改选后旧场景继续计入累计收集");
 const chain = [
-  [12, [[72,1],[101,0],[117,1],[193,0]]],
   [14, [[11,0],[58,1],[103,0]]],
   [15, [[14,1],[76,1],[96,1],[131,2],[165,1],[210,0],[225,2],[252,0],[265,2]]],
   [18, [[34,0],[91,1],[108,1]]],
@@ -61,6 +88,13 @@ const chain = [
 ];
 for (const [sid, answers] of chain) for (const [pos, index] of answers) await pick(sid + ':' + pos, index);
 await wait(() => arrivals.has('24:366'), '晓梦采纳第三种方案', true);
+await FlowUI.open();
+let steps = 0;
+while (!control("back").hidden && document.querySelector('[data-ch="3"]').getAttribute("aria-pressed") === "true" && ++steps < 100)
+  control("back").click();
+check(document.querySelector('[data-ch="2"]').getAttribute("aria-pressed") === "true" && steps > 0, "沿本次来路跨回上一章");
+control("locate").click(); check(control("picker").value === "24:366", "定位实际游戏位置");
+FlowUI.close();
 check(score(15) === 1 && score(10) === 12 && ['15:33','18:171','24:330'].every(id => arrivals.has(id)), '两章实际分支状态');
 await visit('15:165'); await pick('15:165',0);
 await wait(() => arrivals.has('15:168') && score(15) === 0, '改为建立共荣圈', true);

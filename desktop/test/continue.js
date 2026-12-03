@@ -12,6 +12,15 @@ function check(value, label) { if (!value) throw Error(label); }
 const position = () => [g.currentLine?.storyId, g.currentLine?.pos];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const stage = () => g.currentLine?.currentEvent?.Code;
+async function checkMap() {
+    await FlowUI.open();
+    const get = name => document.getElementById("flow-" + name);
+    check(get("picker").value === "2:51" && !get("back").hidden, "存档应有老师提问的实际来路");
+    check(get("answer").textContent.includes(FlowCatalog.program[2][51][2][0]), "从存档核对原版答复");
+    get("back").click();
+    check(get("picker").value === "2:26", "上一幕应是同一路线的 2:26");
+    FlowUI.close();
+}
 const guardKey = 'chitu-test:two-launches';
 await FlowState.ready;
 const previous = JSON.parse(localStorage.getItem(guardKey));
@@ -33,6 +42,10 @@ if (!previous) {
     const state = FlowState.data, snapshot = await FlowState.snapshot(state.resume.key);
     const saved = { slotKey, slot, seen: Object.keys(state.seen), trail: state.trail, resume: [snapshot.Logic.StoryId, snapshot.Logic.Pos] };
     check(saved.seen.length && same(position(), saved.resume), '流程图续玩点匹配');
+    ui().showView(new view.SaveFileUI(false, true), view.SaveFileUIMediator.NAME);
+    await waitFor(() => mediator('SaveFileUIMediator'), '保存已答过的岔口');
+    mediator('SaveFileUIMediator').onSelect(1);
+    ui().closeAllView(true);
     localStorage.setItem(guardKey, JSON.stringify(saved));
     return { launch: 1, manual: JSON.parse(slot).Logic.Pos, resume: saved.resume, trail: saved.trail, seen: saved.seen };
 }
@@ -43,11 +56,17 @@ await waitFor(() => same(position(), previous.resume) && stage() === 100 && ui()
 check(same(FlowState.data.trail, previous.trail), '选择记录持久化');
 check(previous.seen.every(key => FlowState.data.seen[key]), '收集记录持久化');
 check(localStorage.getItem(previous.slotKey) === previous.slot, '原版存档数据有变化');
+await checkMap();
 ui().showView(new view.SaveFileUI(false, false), view.SaveFileUIMediator.NAME);
 await waitFor(() => mediator('SaveFileUIMediator'), '原版读档界面');
 mediator('SaveFileUIMediator').onSelect(0);
 const manual = JSON.parse(previous.slot);
 await waitFor(() => same(position(), [manual.Logic.StoryId, manual.Logic.Pos]) && stage() === 100 && ui().currentTalkUI.visible, '读回第一格手动存档');
+ui().showView(new view.SaveFileUI(false, false), view.SaveFileUIMediator.NAME);
+await waitFor(() => mediator('SaveFileUIMediator'), '第二格读档界面');
+mediator('SaveFileUIMediator').onSelect(1);
+await waitFor(() => same(position(), previous.resume) && ui().currentTalkUI.visible, '读回答过岔口的第二格');
+await checkMap();
 const foreign = performance.getEntriesByType('resource').filter(e => new URL(e.name).protocol.startsWith('http') && new URL(e.name).origin !== location.origin);
 check(!foreign.length, '启动依赖了外部资源');
-return { launch: 2, resumed: previous.resume, manualRestored: position(), oldSlotUnchanged: true, seenRetained: previous.seen, remoteResources: foreign.length };
+return { launch: 2, resumed: previous.resume, manualRestored: [manual.Logic.StoryId, manual.Logic.Pos], manualRoute: position(), oldSlotUnchanged: true, seenRetained: previous.seen, remoteResources: foreign.length };

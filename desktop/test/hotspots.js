@@ -63,6 +63,12 @@ for (const [sid, pos, deduction] of [[62,187,253],[67,49,115]]) {
   }
   await prompt(sid,pos);
   await wait(() => menus.at(-1)?.address === sid + ':' + pos, '原生标签');
+  const element = name => document.getElementById("flow-" + name);
+  await FlowUI.open();
+  element("back").click();
+  const entrance = element("picker").value;
+  check(entrance !== "62:187", "调查之前的地图节点");
+  FlowUI.close();
   const labels = menus.at(-1).labels;
   check(labels.length === 13 && labels[1] === '香皂' && labels[6] === '箱子' && labels[12] === '推理', '13 个原版标签');
   check(panel().buttons.every(b => b.pixelHitTest && b.mouseEnabled), '图像透明区域检测');
@@ -80,9 +86,32 @@ for (const [sid, pos, deduction] of [[62,187,253],[67,49,115]]) {
   await hotspot(744,492,1);
   await wait(() => FlowEngine.vars()[59] === 1, '恢复后再次识别香皂');
   await prompt(sid,pos);
+  const priorMenu = panel().eventData;
+  check(FlowEngine.choose(5), '第三件物品：桌子');
+  await wait(() => panel().eventData !== priorMenu, '离开该次菜单', true);
+  await prompt(sid,pos);
   await hotspot(865,35,12);
   await prompt(sid,deduction);
   check(FlowEngine.vars()[59] === 1 && FlowEngine.vars()[60] === 1, '带入两条已查到的线索');
+  const progress = JSON.stringify([FlowState.data.trail, FlowState.data.seen]);
+  await FlowUI.open();
+  check(element("back").textContent.includes("安四贤家的调查") && element("back").textContent.includes("推理"), "推理来自调查节点");
+  element("decision").click();
+  check(element("picker").value === "62:187" && element("answer").textContent.includes("推理"), "上个抉择回到地图上的 B");
+  element("back").click();
+  check(element("picker").value === entrance, "C → B → A，中间无需翻调查点击");
+  window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
+  check(address() === sid + ":" + deduction && progress === JSON.stringify([FlowState.data.trail, FlowState.data.seen]), "回看不改变现场");
   tested.push({sid, hotspot:pos, buttons:labels.length, restored:true, deduction, steps:FlowState.data.trail.slice(-3)});
+  await FlowUI.open();
+  element("back").click();
+  const original = await FlowState.checkout(FlowCatalog.nodes.find(n => n.id === "62:187"));
+  check(original.type === "direct" && element("go").textContent.includes("从这里继续"), "B 使用原来的节点入口");
+  const menuCount = menus.length;
+  element("go").click();
+  await wait(() => !FlowUI.isOpen && menus.length > menuCount, "从地图上的 B 继续");
+  await prompt(sid,pos);
+  check(JSON.stringify(FlowState.data.trail) === JSON.stringify(original.record.trail) &&
+    [30,59,60].every(k => (FlowEngine.vars()[k] || 0) === (original.record.vars[k] || 0)), "继续结果须与原版按节点回跳一致");
 }
 return tested;

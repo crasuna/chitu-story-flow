@@ -4,6 +4,7 @@ window.FlowUI = (() => {
   const listedChapters = [...new Set(nodes.map(n => n.chapter))].sort((a, b) => a - b);
   const byId = new Map(nodes.map(n => [n.id, n]));
   let root, dialog, graph, chapter = 0, picked, returnFocus, toastTimer;
+  let route;
   const get = id => root.querySelector("#flow-" + id);
   const data = () => window.FlowState.data;
   const kind = n => n.kind === "ending" ? "结局" : n.kind === "choice" ? "抉择" : "剧情";
@@ -22,8 +23,8 @@ window.FlowUI = (() => {
         <header class="flow-head"><div class="flow-cover"></div><div class="flow-titles"><span>潜伏之赤途</span><h1 id="flow-heading">剧情流程图</h1></div><button id="flow-close">返回游戏 <kbd>Esc</kbd></button></header>
         <div class="flow-toolbar"><nav aria-label="章节">${listedChapters.map(i => '<button data-ch="' + i + '">' + chapters[i] + '</button>').join("")}</nav><div id="flow-counts"></div></div>
         <div class="flow-body"><div class="flow-work"><div id="flow-canvas" aria-label="剧情路线图"></div><div class="flow-tools"><button id="flow-minus" aria-label="缩小">−</button><button id="flow-plus" aria-label="放大">＋</button><button id="flow-fit">全章总览</button><button id="flow-locate">定位当前</button></div></div>
-        <aside><div class="flow-picker-head"><label for="flow-picker">定位剧情</label><button id="flow-missing">下一处未收集</button></div><select id="flow-picker"></select><div class="flow-detail"><div id="flow-status"></div><h2 id="flow-name"></h2><p id="flow-hint"></p><button id="flow-go"></button></div><details class="flow-links" id="flow-from"><summary>从哪里到达</summary><div id="flow-prev"></div></details><div class="flow-links"><h3>后续路线</h3><div id="flow-next"></div></div></aside></div>
-        <footer><span id="flow-total"></span><span><i class="is-current"></i>当前位置</span><span><i class="is-seen"></i>已看</span><span><i></i>未看</span><small>拖动平移 · 滚轮缩放</small></footer>
+        <aside><div class="flow-picker-head"><label for="flow-picker">定位剧情</label><button id="flow-missing">下一处未收集</button></div><select id="flow-picker"></select><div class="flow-detail"><div id="flow-status"></div><h2 id="flow-name"></h2><div id="flow-trace"><p id="flow-visit"></p><button id="flow-back"></button><p id="flow-answer"></p><button id="flow-decision">上个抉择</button></div><p id="flow-hint"></p><button id="flow-go"></button></div><details class="flow-links" id="flow-from"><summary>所有来路</summary><div id="flow-prev"></div></details><div class="flow-links"><h3>后续路线</h3><div id="flow-next"></div></div></aside></div>
+        <footer><span id="flow-total"></span><span><i class="is-route"></i>本次路线</span><span><i class="is-current"></i>当前位置</span><span><i class="is-seen"></i>已看</span><span><i></i>未看</span><small>拖动平移 · 滚轮缩放</small></footer>
       </section>`;
     document.body.append(root);
     dialog = get("map");
@@ -76,6 +77,7 @@ window.FlowUI = (() => {
     dialog.hidden = false;
     await window.FlowState.ready;
     if (dialog.hidden) return;
+    route = FlowRoutes.mapHistory(window.FlowApp.position, window.FlowState.points, data().read);
     const node = byId.get(data().current) || nodes[0];
     showChapter(node.chapter, node.id);
     get("close").focus();
@@ -88,7 +90,7 @@ window.FlowUI = (() => {
     if (returnFocus && returnFocus !== document.body) returnFocus.focus();
   }
   const label = n => n.name.length > 13 ? n.name.slice(0, 12) + "…" : n.name;
-  function showChapter(index, focus) {
+  function showChapter(index, focus, step) {
     chapter = index;
     const list = nodes.filter(n => n.chapter === index);
     if (!list.length) return;
@@ -128,22 +130,26 @@ window.FlowUI = (() => {
     }).concat(exits.map(n => ({
       id: n.id, label: "前往" + chapters[n.chapter] + "　→\n" + label(n),
       style: { fill: "#e2e6df", stroke: "#658276" }, labelCfg: { style: { fill: "#314f40" } }
-    }))), edges: edges.map(e => ({ source: e.from, target: e.to })) });
+    }))), edges: edges.map(e => ({
+      source: e.from, target: e.to,
+      style: route.edges.has(e.from + ">" + e.to) ? { stroke:"#a14729", lineWidth:3.5,
+        endArrow:{path:"M 0,0 L 10,5 L 10,-5 Z",fill:"#a14729",stroke:"#a14729"} } : {}
+    })) });
     graph.on("node:click", e => select(e.item.getID(), false));
     const first = focus && ids.has(focus) ? focus : list[0].id;
     const drawing = graph;
     graph.on("afterlayout", () => {
       if (graph !== drawing || dialog.hidden) return;
-      select(ids.has(picked) ? picked : first, true);
+      graph.focusItem(ids.has(picked) ? picked : first, false);
       graph.paint();
     });
     graph.render();
-    select(first, true);
+    select(first, true, step);
   }
-  function select(id, center) {
+  function select(id, center, step = route.nodes.get(id)) {
     const node = byId.get(id);
     if (!node) return;
-    if (node.chapter !== chapter) { showChapter(node.chapter, id); return; }
+    if (node.chapter !== chapter) { showChapter(node.chapter, id, step); return; }
     if (picked !== id) window.FlowApp?.cancelJump();
     const old = picked && graph.findById(picked);
     if (old) graph.clearItemStates(old, ["inspected"]);
@@ -159,8 +165,9 @@ window.FlowUI = (() => {
     get("picker").value = id;
     get("status").textContent = chapters[chapter] + "　/　" + kind(node) + "　·　" + status(node);
     get("name").textContent = node.name;
+    showTrace(node, step);
     get("hint").textContent = (node.hint || "") + (node.verdicts && !collected(node) ? "　看到这条路线的收尾画面时计入结局收集。" : "");
-    get("go").textContent = data().seen[id] ? "从这里重玩　→" : "去解锁　→";
+    get("go").textContent = data().seen[id] ? "从这里继续　→" : "去解锁　→";
     for (const forward of [true, false]) {
       const box = get(forward ? "next" : "prev");
       box.replaceChildren();
@@ -178,6 +185,27 @@ window.FlowUI = (() => {
       if (!forward) get("from").hidden = !box.childElementCount;
     }
   }
+  function showTrace(node, step) {
+    const prev = byId.get(step?.parent?.id);
+    const back = get("back"), info = get("visit"), decision = get("decision"), answer = get("answer");
+    info.textContent = step && !prev ? (node.id === nodes[0].id ? "本次路线起点" : "此前来路未记录") :
+      !step && data().current === node.id ? "此前来路未记录" :
+      !step && data().seen[node.id] ? "本次无经过记录" : "";
+    info.hidden = !info.textContent;
+    back.hidden = !prev;
+    if (prev) {
+      back.textContent = "← 本次来自「" + (prev.chapter !== chapter ? chapters[prev.chapter] + " · " : "") +
+        prev.name + "」" + (step.via ? "\n选了「" + step.via + "」" : "");
+      back.onclick = () => select(prev.id, true, step.parent);
+    }
+    answer.hidden = !step?.answer;
+    answer.textContent = step?.answer ? "当时选了「" + step.answer + "」" : "";
+    let choice = step?.parent;
+    while (choice && byId.get(choice.id).kind !== "choice") choice = choice.parent;
+    decision.hidden = !choice;
+    if (choice) decision.onclick = () => select(choice.id, true, choice);
+    get("trace").hidden = info.hidden && back.hidden && answer.hidden && decision.hidden;
+  }
   function notice(text, persistent = false) {
     if (!root) mount();
     const el = get("notice");
@@ -191,7 +219,7 @@ window.FlowUI = (() => {
     const button = get("go");
     button.disabled = busy;
     if (busy) button.textContent = "正在查找可达路线…";
-    else if (picked) button.textContent = data().seen[picked] ? "从这里重玩　→" : "去解锁　→";
+    else if (picked) button.textContent = data().seen[picked] ? "从这里继续　→" : "去解锁　→";
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
   else mount();

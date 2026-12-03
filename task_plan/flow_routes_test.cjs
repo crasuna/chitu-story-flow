@@ -82,6 +82,21 @@ assert.ok(outgoing(67, 49, soap, "62:198", truth));
 assert.equal(FlowRoutes.plan(menu(62, 183, {30:12,31:12}), "62:187"), null);
 assert.deepEqual(options(menu(62, 183, {30:11,31:12}), "62:187"), []);
 
+// This route enters the shared room in story 62 and later returns through story 67.
+const toReturn = FlowRoutes.plan(opening, "67:2").steps.map(s => [s.sid, s.pos, s.index].join(":"));
+assert.ok(toReturn.some(token => token.startsWith("62:187:")));
+const start = {...menu(1, 3), node:"1:3", trail:[]};
+const points = new Map([[start.node, start]]);
+const read = Object.fromEntries(nodes.flatMap(n => n.anchors.map(a => [a.sid + ":" + a.pos, true])));
+const room = {sid:67, pos:49, node:"62:187", trail:toReturn.concat("67:49:1", "67:49:5", "67:49:0")};
+const map = FlowRoutes.mapHistory(room, points, read);
+assert.equal(map.nodes.get(room.node).parent.id, "67:2");
+assert.ok(map.edges.has("62:123>62:187") && map.edges.has("67:2>62:187"));
+const foundSoap = map.nodes.get("62:198");
+assert.equal(foundSoap.parent.id, room.node);
+assert.equal(foundSoap.via, "香皂");
+assert.equal(foundSoap.parent.answer, foundSoap.via);
+
 // The same visible gunshot becomes either an actual ending or a playable memory.
 const ending = "62:364";
 for (const [sid,pos,vars,expected] of [

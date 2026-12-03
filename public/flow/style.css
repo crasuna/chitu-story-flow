@@ -37,6 +37,11 @@
 #flow-status { color:#84503a; font-size:12px; letter-spacing:1px; }
 #flow-name { color:#28392d; font:600 26px/1.35 "STZhongsong","SimSun",serif; margin:7px 0 10px; }
 #flow-hint { font-size:15px; margin:0 0 21px; color:#414c42; line-height:1.75; }
+#flow-trace { margin:0 0 15px; padding:4px 0 4px 11px; border-left:3px solid #a14729; }
+#flow-trace p { margin:2px 0; color:#5a5143; font-size:13px; }
+#flow-back,#flow-decision { display:block; text-align:left; color:#763720; background:none; border:0; padding:3px 0; }
+#flow-back { white-space:pre-line; line-height:1.55; }
+#flow-decision { font-size:13px; text-decoration:underline; text-underline-offset:3px; }
 #flow-go { background:#833d2d; color:#fff1d9; width:100%; padding:10px; border:1px solid #713327; border-radius:4px; font-weight:700; }
 #flow-go:hover { background:#994936; }
 .flow-links { margin-top:25px; border-top:1px solid #d5cfbc; padding-top:13px; }
@@ -49,6 +54,8 @@
 #flow-map footer i { width:12px; height:9px; border:1px dashed #858a7e; background:#f7f2e6; }
 #flow-map footer i.is-current { background:#823e2d; border:1px solid #743022; }
 #flow-map footer i.is-seen { background:#dbe7db; border:1px solid #638272; }
+#flow-map footer i.is-route { width:auto; height:auto; border:0; color:#a14729; background:none; }
+#flow-map footer i.is-route::before { content:"➜"; font: bold 18px/10px sans-serif; }
 #flow-map footer small { margin-left:auto; font-size:12px; }
 @media (max-height:650px) { .flow-head { flex-basis:71px; } #flow-heading { font-size:25px; } .flow-toolbar { min-height:43px; } .flow-body aside { padding:12px 16px; } }
 @media (max-width:900px) { .flow-toolbar { flex-wrap:wrap; padding:0 16px; } .flow-toolbar nav { width:100%; } #flow-counts { margin:0 0 3px; } }

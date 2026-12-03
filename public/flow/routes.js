@@ -207,6 +207,79 @@
     return variables;
   }
 
+  // The existing journal supplies the answers. Never pick an alternative to complete a map trace.
+  function walkHistory(start, end, onEvent) {
+    const vars = values(start), goal = values(end);
+    let {sid, pos} = start, i = start.trail.length;
+    for (let budget = (end.trail.length - i + 1) * (events.length + 1); budget > 0; budget--) {
+      const e = events[location(sid, pos)];
+      if (!e) return false;
+      const arrived = sid === end.sid && pos <= end.pos && end.pos <= e.pos && i === end.trail.length;
+      if (arrived && (!end.vars || goal.every((v, k) => v === vars[k]))) {
+        if (end.pos === e.pos && !onEvent(e, i, vars)) return false;
+        return true;
+      }
+      if (!onEvent(e, i, vars)) return false;
+      const [kind, a, b, c, d, , variableRhs] = e.op;
+      pos = e.pos + 1;
+      if (kind === "choose") {
+        const [story, prompt, index] = (end.trail[i++] || "").split(":").map(Number);
+        if (story !== sid || prompt !== e.pos || !Number.isInteger(index) || a[index] == null) return false;
+        pos = a[index];
+      } else if (kind === "if") {
+        if (!conditions[b](vars[a], variableRhs ? vars[c] : c)) pos = d;
+      } else if (kind === "set" || kind === "add" || kind === "sub") {
+        const rhs = c ? vars[b] : b;
+        vars[a] = kind === "set" ? rhs : vars[a] + (kind === "add" ? rhs : -rhs);
+      } else if (kind === "goto") pos = a;
+      else if (kind === "story") { sid = a; pos = 0; }
+      else if (kind === "end") return false;
+    }
+    return false;
+  }
+  const anchors = new Map(nodes.flatMap(n => n.anchors.map(a => [a.sid + ":" + a.pos, n])));
+  function mapHistory(end, points, read) {
+    const empty = () => ({nodes:new Map(), edges:new Set()});
+    if (!end || !Array.isArray(end.trail)) return empty();
+    const candidates = [...points.values()].filter(p => p.node && (p.base || 0) === (end.base || 0) &&
+      p.trail.length <= end.trail.length && p.trail.every((t,i) => t === end.trail[i]));
+    candidates.sort((a,b) => a.trail.length - b.trail.length ||
+      Number(b.node === nodes[0].id) - Number(a.node === nodes[0].id) || a.time - b.time);
+    const witnesses = new Map(candidates.map(p => [p.sid + ":" + p.pos + "/" + p.trail.length, p]));
+    for (const start of candidates) {
+      const route = empty(), menus = [];
+      let last = null;
+      const reached = walkHistory(start, end, (e, i, vars) => {
+        if (e.op[0] === "story") menus.length = 0;
+        const address = e.sid + ":" + e.pos, n = anchors.get(address);
+        if (!n || (n.verifyRoute && !isEndingEntry({sid:e.sid,pos:e.pos,vars}, n.id))) return true;
+        const witness = witnesses.get(address + "/" + i);
+        if (!read[address] || (witness && !vars.every((v,k) => v === (witness.vars[k] || 0)))) return false;
+        const menu = n.kind === "choice" && e.op[0] === "choose";
+        if (last?.id !== n.id) {
+          if (last) route.edges.add(last.id + ">" + n.id);
+          // A menu loop keeps the room's entrance. A later story can enter the same map node anew.
+          const back = menu ? menus.findIndex(m => m.event === e.id) : -1;
+          if (back >= 0) {
+            menus.length = back + 1;
+            last = {...menus[back].step};
+          } else {
+            last = {id:n.id, parent:last, via:last?.answer};
+            if (menu) menus.push({event:e.id, step:last});
+          }
+          route.nodes.set(n.id, last);
+        }
+        const token = end.trail[i];
+        last.answer = menu && token?.startsWith(address + ":") ? e.op[2][Number(token.split(":")[2])] : null;
+        return true;
+      });
+      if (reached && (!end.node || last?.id === end.node)) return route;
+    }
+    const partial = empty(), current = end.node || end.current;
+    if (byId.has(current)) partial.nodes.set(current, {id:current, parent:null});
+    return partial;
+  }
+
   function findPath(target, starts) {
     const buckets = [], shortest = new Map();
     const latest = starts.length > 1 ? new Map() : null;
@@ -304,6 +377,6 @@
   }
   globalThis.FlowRoutes = {
     plan: (state,id) => search(state,id,null), afterChoice: (state,index,id) => search(state,id,index),
-    closest, isEndingEntry, checkOpening
+    closest, isEndingEntry, checkOpening, mapHistory
   };
 })();
