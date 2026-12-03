@@ -1,0 +1,456 @@
+/* 潜伏之赤途 · 纯文本模式 (复用 /plot/css/style.css 的变量与基础组件) */
+
+#wrap {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  min-height: calc(100vh - 57px);
+  padding: 0 12px;
+}
+/* 左栏: 图片固定在左上区域(区内垂直居中) + 选项停靠区固定在左下(靠底),
+   两块区域边界固定, 选项出现/消失时图片不再上下跳动 */
+#stage-wrap {
+  position: sticky;
+  top: 57px;
+  height: calc(100vh - 57px);
+  width: min(48%, 620px);
+  flex-shrink: 0;
+}
+/* 图片区: 固定占上方空间(底界 = dock 最大高度), 图片在其中垂直居中
+   媒体关(hidden-stage)只藏图片区, 选项停靠区(opts-dock)必须保持可见 */
+#stage-wrap.hidden-stage #stage-zone { display: none; }
+#stage-zone {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  bottom: 38vh;
+  display: flex;
+  align-items: center;
+}
+#stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1c1a17;
+  background-size: 100% 100%;
+  background-position: center;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(50, 40, 20, .14);
+}
+/* 选项停靠区: 固定在左栏底部(靠底), 内容超高时内部滚动 */
+#opts-dock {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  max-height: 38vh;
+  overflow-y: auto;
+  padding: 10px 12px 16px 0;
+}
+#opts-dock:empty { display: none; }
+/* 注意: 不要用 #stage:empty 隐藏空舞台——背景图是 backgroundImage 属性而非子元素,
+   "只有背景没有立绘"的场景(如序章开头)会被误判为空而整体不可见 */
+#stage .spic {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; display: block;
+  transition: transform .25s ease, opacity .25s ease;  /* 立绘平移/说话变暗平滑过渡 */
+}
+#stage .sbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* 右栏: 对话流 */
+#flow {
+  flex: 1;
+  min-width: 0;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 26px 20px 140px;
+  outline: none;
+}
+
+/* 窄屏(手机端): App 式三段布局
+   图片(上) / 剧情流(中,独立滚动,始终显示最新一句) / 选项(下,固定)
+   不再用上下堆叠的文档流——否则最新剧情永远在页面最底部, 每次更新都要往下翻 */
+@media (max-width: 860px) {
+  /* 三段布局占满视口, 锁死页面级滚动(所有滚动发生在 flow 内部)
+     body 弹性列布局: 顶栏高度随按钮换行自适应(窄屏远超桌面的 57px, 不能写死) */
+  html, body { overflow: hidden; height: 100%; }
+  body.page-full { display: flex; flex-direction: column; padding: 0; height: 100%; }
+  body.page-full #app { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; width: 100%; }
+  .topbar { flex: 0 0 auto; }
+  #wrap {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+  }
+  /* display:contents 让 stage/opts-dock 直接成为 #wrap 的 flex 子项, 以便用 order 重排
+     hidden-stage 只作用于图片区(stage-zone), 选项停靠区不受媒体开关影响 */
+  #stage-wrap { display: contents; }
+  #stage-wrap.hidden-stage #stage-zone { display: none; }
+  #stage-zone {
+    position: static;
+    order: 0;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    width: 100%;          /* flex 子项宽度必须显式撑满, 否则内部 width:100% 的舞台互相依赖塌缩成 0 */
+    box-sizing: border-box;
+    padding: 8px 12px 0;
+  }
+  #stage { width: 100%; max-width: 520px; margin: 0 auto; }
+  #flow {
+    order: 1;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px 18px;
+  }
+  #opts-dock {
+    position: static;
+    order: 2;
+    flex: 0 0 auto;
+    max-height: 40vh;
+    padding: 8px 12px 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+#flow p.nar, #flow p.dlg {
+  margin: 0 0 14px;
+  font-size: 17px;
+  line-height: 1.95;
+}
+#flow p.dlg { margin-top: 20px; }
+#flow p.dlg .who {
+  display: block;
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  margin-bottom: 2px;
+}
+#flow .trans {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 18px 0;
+  letter-spacing: 3px;
+  user-select: none;
+}
+#flow .trans::before { content: "◆ "; font-size: 10px; color: var(--line); }
+#flow .trans::after { content: " ◆"; font-size: 10px; color: var(--line); }
+
+/* 章节横幅: 进入章节标记故事时的醒目提示 */
+#flow .chapter-mark {
+  text-align: center;
+  margin: 46px 0 28px;
+  color: var(--accent);
+}
+#flow .chapter-mark span {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 14px;
+  text-indent: 14px;
+}
+#flow .chapter-mark::before,
+#flow .chapter-mark::after {
+  content: "";
+  display: block;
+  width: 150px;
+  height: 2px;
+  margin: 16px auto;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: .45;
+}
+
+/* 章节下拉菜单 */
+#chapter-menu {
+  position: fixed;
+  top: 61px;
+  right: 12px;
+  width: 240px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(50, 40, 20, .16);
+  padding: 8px;
+  z-index: 50;
+}
+#chapter-menu.hidden { display: none; }
+#chapter-menu .hint {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 14px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+#chapter-menu button {
+  font: inherit;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 15px;
+  letter-spacing: 2px;
+}
+#chapter-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+#flow .flash-text {
+  text-align: center;
+  font-size: 22px;
+  letter-spacing: 8px;
+  color: var(--ink);
+  margin: 34px 0;
+}
+
+/* 选项 (对话流回显 + 左栏 dock 两处) */
+.opts { margin: 26px 0 10px; display: flex; flex-direction: column; gap: 10px; }
+#opts-dock .opts { margin: 0; }
+.opts button {
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  padding: 11px 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+  transition: border-color .15s, transform .1s;
+}
+.opts button:hover { border-color: var(--accent); transform: translateX(4px); }
+.opts.invest .point-visited { opacity: .45; cursor: default; }
+.opts button:disabled { pointer-events: none; }  /* 已做的选择回显: 点击穿透到正文, 不吞推进点击 */
+.opts .opt-end { border-style: dashed; color: var(--muted); }
+/* 数字键快捷角标: 按钮前的编号, 与键盘 1-9/0 对应 */
+.opts .opt-num {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+  margin-right: 8px;
+  vertical-align: 1px;
+  background: var(--accent-soft, rgba(120,110,90,.08));
+}
+
+/* 调查答案展开区: 收纳在选项下方, 不堆进对话流 */
+.invest-answer {
+  margin: -6px 0 12px;
+  padding: 2px 14px 8px;
+  border-left: 3px solid var(--line);
+  border-radius: 0 8px 8px 0;
+  background: var(--panel);
+}
+.invest-answer p { margin: 10px 0 0; font-size: 15px; line-height: 1.85; }
+.invest-answer p.dlg { margin-top: 12px; }
+.invest-answer .who {
+  display: block;
+  font-size: 12px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  margin-bottom: 2px;
+}
+
+/* 已做选择回显 */
+#flow .picked {
+  margin: -6px 0 18px;
+  padding-left: 14px;
+  border-left: 3px solid var(--accent);
+  color: var(--accent);
+  font-size: 15px;
+}
+
+/* 剧终 / 本节完 */
+.endcard {
+  margin: 40px 0 20px;
+  padding: 26px 22px;
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  text-align: center;
+}
+.endcard h2 { margin: 0 0 8px; font-size: 22px; letter-spacing: 6px; color: var(--accent); }
+.endcard .end-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+.endcard .end-btns button {
+  font: inherit; font-size: 14px; padding: 8px 16px;
+  border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--panel); color: var(--accent); cursor: pointer;
+}
+.endcard .end-btns button:hover { background: var(--accent); color: #fff; }
+
+/* 历史侧栏 */
+#history {
+  position: fixed; top: 57px; right: 0; bottom: 0;
+  width: 300px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -4px 0 14px rgba(50, 40, 20, .08);
+  padding: 16px;
+  overflow-y: auto;
+  z-index: 40;
+}
+#history.hidden { display: none; }
+#history h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); }
+#hist-list { margin: 0; padding: 0; list-style: none; }
+/* 章节分组: 树形折叠 */
+#hist-list li.ch-group { margin-bottom: 4px; }
+#hist-list .ch-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px; font-weight: 700; color: var(--ink);
+  letter-spacing: 1px;
+  user-select: none;
+}
+#hist-list .ch-head:hover { background: var(--accent-soft); color: var(--accent); }
+#hist-list .ch-head .ch-n { font-size: 12px; font-weight: 400; color: var(--muted); }
+#hist-list .ch-head .ch-arrow { margin-left: auto; font-size: 11px; color: var(--muted); }
+#hist-list ol.ch-items { margin: 2px 0 10px; padding: 0 0 0 24px; }
+#hist-list li.ch-group.collapsed ol.ch-items { display: none; }
+#hist-list li.ch-group.collapsed .ch-head { color: var(--muted); font-weight: 400; }
+#hist-list li { font-size: 13px; margin-bottom: 8px; line-height: 1.5; }
+#hist-list li .h-story { color: var(--muted); font-size: 12px; display: block; }
+#hist-list li a { cursor: pointer; color: var(--ink); }
+#hist-list li a:hover { color: var(--accent); }
+#hist-list li.key::marker { color: var(--accent); }
+.hist-tip { font-size: 12px; color: var(--muted); margin-top: 12px; }
+
+/* toast */
+#toast {
+  position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+  background: rgba(44, 42, 38, .92); color: #fff;
+  padding: 8px 18px; border-radius: 20px; font-size: 13px;
+  z-index: 60; transition: opacity .3s;
+}
+#toast.hidden { opacity: 0; pointer-events: none; }
+
+/* 回放中遮罩提示 */
+.replaying #flow { opacity: .45; }
+#replay-badge {
+  position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+  background: var(--blue); color: #fff;
+  padding: 5px 14px; border-radius: 14px; font-size: 12px;
+  z-index: 55;
+}
+
+/* 分支图带来的初始变量提示 */
+#flow .seed-note {
+  font-size: 12.5px;
+  color: #b06a14;
+  background: #fdf6ea;
+  border: 1px dashed #d9822b;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 10px 0;
+}
+
+/* ---- debug 决策面板(?debug 参数开启) ---- */
+#debug-panel {
+  position: fixed;
+  top: 57px; right: 0;
+  width: min(320px, 92vw);
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  box-shadow: -4px 0 14px rgba(50, 40, 20, .10);
+  padding: 12px 14px;
+  z-index: 45;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#debug-panel.hidden { display: none; }
+#debug-panel .dbg-head {
+  font-weight: 700; font-size: 13px;
+  color: #b06a14;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px; margin-bottom: 8px;
+}
+#debug-panel .dbg-sec {
+  font-weight: 700; font-size: 11.5px;
+  color: var(--muted);
+  margin: 8px 0 4px;
+  letter-spacing: 1px;
+}
+#debug-panel .dbg-vars { margin-bottom: 4px; }
+#debug-panel .dbg-var { border-bottom: 1px dashed rgba(120, 110, 90, .18); padding: 1px 0; }
+#debug-panel .dbg-var b { font-weight: 600; color: var(--ink); }
+#debug-panel .dbg-var i { font-style: normal; color: var(--muted); font-size: 11px; margin-left: 4px; }
+#debug-panel .dbg-var.dbg-none { color: var(--muted); border: none; }
+#debug-panel .dbg-log { max-height: 46vh; overflow-y: auto; }
+#debug-panel .dbg-item {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 3px 6px;
+  margin: 2px 0;
+  border-left: 3px solid var(--line);
+  background: rgba(120, 110, 90, .05);
+  color: var(--ink);
+}
+#debug-panel .dbg-item.dbg-story { border-left-color: #4a7ec7; color: #4a7ec7; font-weight: 600; }
+#debug-panel .dbg-item.dbg-pick { border-left-color: #b06a14; color: #b06a14; }
+#debug-panel .dbg-item.dbg-wait { border-left-color: #9c9c11; color: #7a7a0d; }
+#debug-panel .dbg-item.dbg-empty { color: var(--muted); }
+
+/* ---- 帮助面板(❓帮助按钮 / H 键) ---- */
+#help-panel {
+  position: fixed;
+  top: 57px; right: 0;
+  width: min(340px, 92vw);
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  box-shadow: -4px 0 14px rgba(50, 40, 20, .10);
+  padding: 12px 14px;
+  z-index: 45;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+#help-panel.hidden { display: none; }
+#help-panel .dbg-head { color: #4a7ec7; }
+#help-panel .help-list { margin: 2px 0 6px; padding-left: 18px; }
+#help-panel .help-list li { margin: 3px 0; }
+#help-panel .help-list b { color: var(--accent); font-weight: 600; }
+#help-panel .dbg-sec { letter-spacing: .5px; }
+
+/* ---- 章首「影响本章的既有变量」提示 ---- */
+#flow .chapter-vars {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink);
+  background: #f2f5ef;
+  border: 1px dashed #7a8f5a;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 10px 0;
+}
+#flow .chapter-vars .cv-head {
+  font-weight: 700;
+  color: #5a7238;
+  margin-bottom: 4px;
+}
+#flow .chapter-vars .cv-row { margin: 2px 0; }
+#flow .chapter-vars .cv-val {
+  font-weight: 700;
+  color: #2d5a8e;
+  cursor: pointer;
+  border-bottom: 1px dashed #2d5a8e;
+  margin-right: 8px;
+  user-select: none;
+}
+#flow .chapter-vars .cv-val:hover { color: #16406b; }
+#flow .chapter-vars .cv-desc { color: #6b6b57; margin-top: 2px; }
+#flow .chapter-vars .cv-desc > div { margin: 1px 0; }
