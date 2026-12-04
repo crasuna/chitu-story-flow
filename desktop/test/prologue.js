@@ -42,7 +42,12 @@ if (localStorage.getItem(routeKey)) {
     return {launch:3, persistedView:"full"};
   }
   check(FlowState.data.view === "explore" && mapTest.selected === "2:149", "重开后回到探索图当前位置");
+  check($("counts").innerText === localStorage.getItem("qa-night-counts") &&
+    $("total").innerText === localStorage.getItem("qa-night-total"), "重开后本章与全剧收集数一致");
   await mapTest.click("2:134");
+  check($("answer").innerText.includes(FlowCatalog.program[2][134][2][1]) &&
+    FlowState.data.links["2:134>2:137"]?.includes("2:134:0") &&
+    FlowState.data.links["2:134>2:149"]?.includes("2:134:1"), "两个实选分支与本次回答持久化");
   check(visited().includes("2:137") && visited().includes("2:149") &&
     $("next").querySelectorAll("p").length === 1, "两次到访和剩余一条未探索选项均已保存");
   const bold = drawing.getEdges().filter(e => e.getModel().source === "2:134" && e.getKeyShape().attr("lineWidth") > 2);
@@ -189,6 +194,8 @@ $("back").click();
 check(mapTest.selected === "2:134" && $("answer").innerText.includes(prompts[1]) &&
   $("next").querySelectorAll("p").length === 1 && $("next").querySelectorAll("button").length === 2, "改选后的实际来路与累积探索");
 localStorage.setItem(routeKey, "1");
+localStorage.setItem("qa-night-counts", $("counts").innerText);
+localStorage.setItem("qa-night-total", $("total").innerText);
 await until(() => $("notice").hidden, "等待提示自动收起");
 return {current:FlowState.data.current, head:FlowState.data.head, counts:$("counts").innerText,
   window:location.href, layout:[$("map").clientWidth,$("map").clientHeight], discovered:visited().length};

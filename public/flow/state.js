@@ -1,15 +1,22 @@
 // Desktop progress is independent of the original player's save slots.
 window.FlowState = (() => {
-  const fresh = () => ({
+  let data = {
     seen: {}, read: {}, answers: {}, head: [], trail: [], current: null, resume: null, clock: 0,
-    base: 0, headBase: 0, view: "explore", fullAccepted: false, links: {}, menus: {}, via: ""
-  });
+    view: "explore", fullAccepted: false, links: {}, menus: {}, via: ""
+  };
   const points = new Map();
-  let data = fresh();
-  let db;
-  function fail(error) {
-    console.error("流程图进度保存失败", error);
-    window.FlowUI?.notice("流程图进度未能保存到本机，请检查磁盘空间。", true);
+  let db, errorMessage = "";
+  let writes = Promise.resolve();
+  function fail(message, error) {
+    errorMessage = message;
+    console.error(message, error);
+    window.FlowUI?.notice(message, true);
+  }
+  function complete(tx) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error || new Error("存档事务已中断"));
+    });
   }
   function value(request) {
     return new Promise((resolve, reject) => {
@@ -22,42 +29,57 @@ window.FlowState = (() => {
     request.onupgradeneeded = () => {
       for (const name of ["state", "points", "snapshots"]) request.result.createObjectStore(name);
     };
-    db = await value(request);
-    const tx = db.transaction(["state", "points"]);
-    const [saved, records] = await Promise.all([
-      value(tx.objectStore("state").get("profile")), value(tx.objectStore("points").getAll())
-    ]);
-    if (saved) data = { ...fresh(), ...saved };
-    for (const record of records) points.set(record.key, record);
-    if (saved && !saved.links) {
-      data.links = window.FlowRoutes.recoverLinks(points);
-      write();
+    const opened = await value(request);
+    try {
+      const tx = opened.transaction(["state", "points"]);
+      const [saved, records] = await Promise.all([
+        value(tx.objectStore("state").get("profile")), value(tx.objectStore("points").getAll()), complete(tx)
+      ]);
+      if (!saved && records.length) throw new Error("已有检查点，但缺少对应的进度记录");
+      if (saved) data = saved;
+      for (const record of records) points.set(record.key, record);
+      db = opened;
+    } catch (error) {
+      opened.close();
+      throw error;
     }
-  })().catch(fail);
+  })().catch(error => fail("无法读取本机流程图进度，已停止写入。请关闭并重新打开游戏。", error));
 
   function point(sid, pos, vars, node, input) {
     const trail = data.trail.slice();
-    const key = JSON.stringify(data.base ? [sid, pos, trail, data.base] : [sid, pos, trail]);
+    const key = JSON.stringify([sid, pos, trail]);
     return { key, sid, pos, vars, node, input, trail, current: data.current, via: data.via,
-      base: data.base, time: ++data.clock };
+      time: ++data.clock };
   }
   function write(record, snapshot, resume) {
-    if (!db) return;
+    if (!db || errorMessage) return;
+    const failed = error => fail("最新流程图进度保存失败。请检查磁盘空间，再重新打开游戏。", error);
+    let saved;
     try {
+      saved = structuredClone({profile:{...data, resume:null}, record, snapshot, resume});
+    } catch (error) { failed(error); return; }
+    writes = writes.then(async () => {
+      if (errorMessage) return;
       const tx = db.transaction(["state", "points", "snapshots"], "readwrite");
-      tx.onabort = () => fail(tx.error);
-      if (record && snapshot) {
-        points.set(record.key, record);
-        tx.objectStore("points").put(record, record.key);
-        tx.objectStore("snapshots").put(snapshot, record.key);
+      const done = complete(tx);
+      const next = saved.snapshot && saved.resume;
+      try {
+        if (saved.record && saved.snapshot) {
+          tx.objectStore("points").put(saved.record, saved.record.key);
+          tx.objectStore("snapshots").put(saved.snapshot, saved.record.key);
+        }
+        if (next?.key === "@resume") tx.objectStore("snapshots").put(saved.snapshot, next.key);
+        saved.profile.resume = next || data.resume;
+        tx.objectStore("state").put(saved.profile, "profile");
+      } catch (error) {
+        tx.abort();
+        await done.catch(() => {});
+        throw error;
       }
-      if (resume && snapshot) {
-        data.resume = resume;
-        // A checkpoint already has a durable snapshot; ordinary dialogue uses one rolling slot.
-        if (resume.key === "@resume") tx.objectStore("snapshots").put(snapshot, resume.key);
-      }
-      tx.objectStore("state").put(data, "profile");
-    } catch (error) { fail(error); }
+      await done;
+      if (saved.record && saved.snapshot) points.set(saved.record.key, saved.record);
+      if (next) data.resume = next;
+    }).catch(failed);
   }
   async function snapshot(key) {
     if (!db) return null;
@@ -109,24 +131,24 @@ window.FlowState = (() => {
     return null;
   }
   async function checkout(node) {
+    await flush();
     const records = [...points.values()].sort((a, b) => b.time - a.time);
     const head = data.head;
-    const onHead = r => (r.base || 0) === data.headBase;
     const arrivals = records.filter(r => r.node === node.id);
     if (data.seen[node.id]) {
       const here = data.resume;
-      const localEntrance = here && onHead(here) && prefix(here.trail, head) &&
+      const localEntrance = here && prefix(here.trail, head) &&
         node.anchors.some(a => a.sid === here.sid && a.pos >= here.pos);
-      const matching = arrivals.filter(r => onHead(r) && prefix(r.trail, head) && (!localEntrance || r.sid === here.sid));
+      const matching = arrivals.filter(r => prefix(r.trail, head) && (!localEntrance || r.sid === here.sid));
       const direct = await readable(matching.sort((a,b) => b.trail.length - a.trail.length));
       if (direct) return {...direct, type:"direct"};
       const old = await readable(arrivals);
       if (!old) throw new Error("这里的目标存档无法读取。");
-      const atHead = records.filter(r => onHead(r) && same(r.trail, head));
-      if (here && onHead(here) && same(here.trail, head) && here.key !== atHead[0]?.key) atHead.unshift(here);
+      const atHead = records.filter(r => same(r.trail, head));
+      if (here && same(here.trail, head) && here.key !== atHead[0]?.key) atHead.unshift(here);
       if (head.length) {
         const [sid, pos] = head.at(-1).split(":").map(Number);
-        const before = records.find(r => onHead(r) && r.sid === sid && r.pos === pos && same(r.trail, head.slice(0, -1)));
+        const before = records.find(r => r.sid === sid && r.pos === pos && same(r.trail, head.slice(0, -1)));
         if (before) atHead.push(before);
       }
       let reason = "当前选择无法到达这里";
@@ -141,7 +163,7 @@ window.FlowState = (() => {
         if (!source) continue;
         const frame = await readable(arrivals.filter(r => r.sid === arrival.sid && r.pos === arrival.pos)) || old;
         let past = [];
-        const starts = records.filter(r => (r.base || 0) === (frame.record.base || 0) && prefix(r.trail, frame.record.trail))
+        const starts = records.filter(r => prefix(r.trail, frame.record.trail))
           .sort((a, b) => a.trail.length - b.trail.length || a.time - b.time);
         for (const seed of starts) {
           const spans = window.FlowRoutes.historySpans(seed, frame.record);
@@ -149,7 +171,7 @@ window.FlowState = (() => {
         }
         const snap = await window.FlowProject.prepare(source.snap, arrival, frame.snap, past);
         return {type:"direct", snap, record:{sid:arrival.sid, pos:arrival.pos, node:node.id,
-          base:start.base, trail:arrival.trail, vars:arrival.vars}};
+          trail:arrival.trail, vars:arrival.vars}};
       }
       return {...old, type:"historical", reason};
     }
@@ -161,15 +183,13 @@ window.FlowState = (() => {
   }
   async function flush() {
     await ready;
-    if (!db) throw new Error("流程图存档数据库未打开");
-    // An overlapping read transaction starts only after all earlier writes have finished.
-    // Wait while the WebView is still alive; its shutdown can abort an in-flight checkpoint.
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(["state", "points", "snapshots"]);
-      tx.oncomplete = resolve;
-      tx.onabort = () => reject(tx.error || new Error("无法确认流程图存档"));
-      tx.objectStore("state").getKey("profile");
-    });
+    let batch;
+    do {
+      batch = writes;
+      await batch;
+    } while (writes !== batch);
+    if (errorMessage) throw new Error(errorMessage);
   }
-  return { ready, points, get data() { return data; }, point, write, flush, snapshot, checkout, token, prefix, same };
+  return { ready, points, get data() { return data; }, get error() { return errorMessage; },
+    point, write, flush, snapshot, checkout, token, prefix, same };
 })();

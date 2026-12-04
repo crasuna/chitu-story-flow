@@ -40,22 +40,35 @@ const mapTest = (() => {
     check(items.length && items.length === rows.length, "出口数量");
     check(graph.getEdges().every(e => !e.getModel().label &&
       !e.getContainer().find(s => s.get("type") === "text")), "画布出现路线文字");
+    const preview = graph.get("edgeStateStyles").preview;
+    function checkPreview(id, action) {
+      for (const item of items) {
+        const active = item.getID() === id, model = item.getModel(), shape = item.getKeyShape();
+        check(item.hasState("preview") === active &&
+          shape.attr("lineWidth") === (active ? preview.lineWidth : model.size) &&
+          shape.attr("stroke") === (active ? preview.stroke : model.style.stroke), action + " " + item.getID());
+      }
+    }
     for (const [i,row] of rows.entries()) {
-      const item = items[i], shape = item.getKeyShape();
-      check(row.dataset.edge === item.getID() && row.tabIndex === 0, "右栏与出线次序不一致");
-      const width = shape.attr("lineWidth"), color = shape.attr("stroke");
-      const active = () => shape.attr("lineWidth") > width && shape.attr("stroke") !== color &&
-        items.every(e => e.hasState("preview") === (e === item));
-      const cleared = () => shape.attr("lineWidth") === width && shape.attr("stroke") === color &&
-        items.every(e => !e.hasState("preview"));
-      row.focus();
-      check(document.activeElement === row && active(), "聚焦未单独点亮第 " + (i+1) + " 条线");
-      row.blur();
-      check(cleared(), "失焦后未恢复");
-      row.dispatchEvent(new PointerEvent("pointerenter"));
-      check(active(), "鼠标移入未单独点亮第 " + (i+1) + " 条线");
+      const id = items[i].getID();
+      check(row.dataset.edge === id && row.tabIndex === 0, "右栏与出线次序不一致");
       row.dispatchEvent(new PointerEvent("pointerleave"));
-      check(cleared(), "鼠标移开后未恢复");
+      row.focus();
+      check(document.activeElement === row, "键盘聚焦路线");
+      checkPreview(id, "单独聚焦");
+      row.blur();
+      checkPreview(get("next").querySelector("[data-edge]:hover")?.dataset.edge, "失焦");
+      row.dispatchEvent(new PointerEvent("pointerenter"));
+      checkPreview(id, "单独悬停");
+      row.dispatchEvent(new PointerEvent("pointerleave"));
+      checkPreview(null, "移开");
+      row.dispatchEvent(new PointerEvent("pointerenter"));
+      row.focus();
+      checkPreview(id, "悬停并聚焦");
+      row.dispatchEvent(new PointerEvent("pointerleave"));
+      checkPreview(id, "移开时仍聚焦");
+      row.blur();
+      checkPreview(get("next").querySelector("[data-edge]:hover")?.dataset.edge, "取消聚焦");
     }
     check(get("name").dataset.node === source, "查看路线改变了选中节点");
   }

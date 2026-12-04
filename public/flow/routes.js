@@ -313,43 +313,10 @@
     return walkHistory(start, end, () => true, spans) ? spans : null;
   }
 
-  // Old profiles have checkpoints but no edge journal. Both ends must agree on the
-  // recorded answers and variables, and no other map node may lie between them.
-  function recoverLinks(points) {
-    const visits = new Map(), links = {};
-    for (const p of points.values()) {
-      if (!p.node || !Array.isArray(p.trail)) continue;
-      if (!visits.has(p.node)) visits.set(p.node, []);
-      visits.get(p.node).push(p);
-    }
-    for (const {from, to} of FlowCatalog.edges) {
-      if (from === to || !visits.has(from) || !visits.has(to)) continue;
-      for (const start of visits.get(from)) for (const end of visits.get(to)) {
-        if ((start.base || 0) !== (end.base || 0) || start.trail.length > end.trail.length ||
-            !start.trail.every((answer, i) => answer === end.trail[i])) continue;
-        const address = start.sid + ":" + start.pos;
-        const token = end.trail[start.trail.length];
-        const op = program[start.sid]?.[start.pos];
-        const label = op?.[0] === "choose" && token?.startsWith(address + ":")
-          ? op[2][Number(token.split(":")[2])] || "" : "";
-        const key = from + ">" + to;
-        if (links[key]?.includes(label)) continue;
-        const matched = walkHistory(start, end, (event, i, vars) => {
-          const n = anchors.get(event.sid + ":" + event.pos);
-          if (!n || (n.verifyRoute && !isEndingEntry({sid:event.sid,pos:event.pos,vars}, n.id))) return true;
-          if (n.id === from) return event.sid === start.sid && event.pos === start.pos && i === start.trail.length;
-          return n.id === to && event.sid === end.sid && event.pos === end.pos && i === end.trail.length;
-        });
-        if (matched) (links[key] ??= []).push(label);
-      }
-    }
-    return links;
-  }
-
   function mapHistory(end, points, read, seen = {}) {
     const empty = () => ({nodes:new Map(), edges:new Set(), answers:new Set()});
     if (!end || !Array.isArray(end.trail)) return empty();
-    const candidates = [...points.values()].filter(p => p.node && (p.base || 0) === (end.base || 0) &&
+    const candidates = [...points.values()].filter(p => p.node &&
       p.trail.length <= end.trail.length && p.trail.every((t,i) => t === end.trail[i]));
     candidates.sort((a,b) => a.trail.length - b.trail.length ||
       Number(b.node === nodes[0].id) - Number(a.node === nodes[0].id) || a.time - b.time);
@@ -494,6 +461,6 @@
   }
   globalThis.FlowRoutes = {
     plan: (state,id) => search(state,id,null), afterChoice: (state,index,id) => search(state,id,index),
-    closest, isEndingEntry, checkOpening, mapHistory, knownRoute, historySpans, recoverLinks
+    closest, isEndingEntry, checkOpening, mapHistory, knownRoute, historySpans
   };
 })();

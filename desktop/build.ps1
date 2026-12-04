@@ -1,7 +1,7 @@
-﻿param([switch]$AssetsOnly)
+﻿param([switch]$AssetsOnly, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $project 'dist/潜伏之赤途·全剧情版'
+$release = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $project 'dist/潜伏之赤途·全剧情版' }
 $assets = Join-Path $release '游戏资源'
 $null = New-Item -Force -ItemType Directory -Path $assets
 
@@ -24,7 +24,7 @@ if (!$AssetsOnly) {
     $gameVersion = (Get-Content -Raw -LiteralPath (Join-Path $project 'package.json') | ConvertFrom-Json).version
     [xml]$appManifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'app.manifest')
     $appManifest.assembly.assemblyIdentity.version = "$gameVersion.0"
-    $manifest = Join-Path $project 'dist/app.manifest'
+    $manifest = Join-Path (Split-Path -Parent $release) 'app.manifest'
     $appManifest.Save($manifest)
     $program = Join-Path $PSScriptRoot 'Program.cs'
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32manifest:$manifest" "/out:$exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/reference:$core" "/reference:$forms" $program
@@ -35,7 +35,7 @@ if (!$AssetsOnly) {
 }
 
 $public = Join-Path $project 'public'
-foreach ($folder in 'audio','css','data','font','graphics','js','play','plot','res','flow') {
+foreach ($folder in 'audio','css','data','font','graphics','js','res','flow') {
     $source = Join-Path $public $folder
     if (!(Test-Path -LiteralPath $source)) { throw "缺少资源目录 $source" }
     & robocopy.exe $source (Join-Path $assets $folder) /E /R:1 /W:1 /NFL /NDL /NP /NJH /NJS | Out-Null
@@ -51,5 +51,10 @@ if (!(Test-Path -LiteralPath (Join-Path $g6 'dist/g6.min.js'))) {
 }
 Copy-Item -LiteralPath (Join-Path $g6 'dist/g6.min.js') -Destination (Join-Path $assets 'flow/g6.min.js') -Force
 Copy-Item -LiteralPath (Join-Path $g6 'LICENSE') -Destination (Join-Path $release 'G6-LICENSE.txt') -Force
+$required = @(Get-ChildItem -LiteralPath $assets -Recurse -File)
+$required += @(Get-ChildItem -LiteralPath $release -Filter '*.dll' -File)
+$required | ForEach-Object {
+    $_.FullName.Substring($release.Length + 1) + '|' + $_.Length
+} | Set-Content -LiteralPath (Join-Path $release '资源清单.txt') -Encoding utf8
 Write-Output (Join-Path $release '潜伏之赤途.exe')
 exit 0

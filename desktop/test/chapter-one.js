@@ -101,6 +101,7 @@ await jump("9:278");
 verify(FlowEngine.vars()[9] === 9 && FlowState.data.trail.at(-1) === "9:255:0",
   "new escort history and latest applicable pay answer should yield 9");
 const atArrival = async () => {
+  await FlowState.flush();
   const s = await FlowState.snapshot(FlowState.data.resume.key);
   return {vars:FlowEngine.vars(), layers:s.Canvas.Layers, music:s.Music.BGM, indent:s.Logic.IndentStack,
     trail:FlowState.data.trail.slice(), pos:s.Logic.Pos};

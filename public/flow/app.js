@@ -6,7 +6,7 @@
   const at = new Map();
   for (const n of catalog.nodes) for (const a of n.anchors) at.set(a.sid + ":" + a.pos, n);
   let destination = null, active = false, initialized = false;
-  let currentPoint = null, pendingLoad = false, operation = 0;
+  let currentPoint = null, operation = 0;
   const supported = new Set(Object.keys(catalog.program).map(Number));
   const data = () => store.data;
   store.ready.then(() => {
@@ -23,23 +23,15 @@
     halt();
     data().head = []; data().trail = []; data().current = null;
     data().via = "";
-    data().base = 0; data().headBase = 0;
-    currentPoint = null; pendingLoad = false; active = true;
+    currentPoint = null; active = true;
     ui.resumeButton(false);
   }
-  function loaded(logic, context) {
+  function loaded(context) {
     reset();
-    if (context && Array.isArray(context.trail) && context.trail.every(t => /^\d+:\d+:\d+$/.test(t)) &&
-        (Number.isSafeInteger(context.base) || Number(logic?.StoryId) < 12)) {
+    if (Array.isArray(context?.trail) && context.trail.every(t => /^\d+:\d+:\d+$/.test(t))) {
       data().head = context.trail.slice(); data().trail = context.trail.slice();
-      data().headBase = data().base = context.base || 0;
       data().current = nodes.has(context.current) ? context.current : null;
       data().via = context.via || "";
-    } else {
-      // Old native saves after chapter one have variables but no trustworthy history for those chapters.
-      // Keep distinct imported runs apart even if the player later reaches the same choice in both.
-      data().headBase = data().base = ++data().clock;
-      pendingLoad = true;
     }
   }
   function event(sid, pos, code) {
@@ -53,18 +45,6 @@
     active = true; ui.resumeButton(false);
     const vars = engine.vars();
     if (node?.verifyRoute && !routes.isEndingEntry({sid, pos, vars}, node.id)) node = null;
-    if (pendingLoad) {
-      pendingLoad = false;
-      const matches = [...store.points.values()].filter(p => p.sid === sid && p.pos === pos &&
-        Object.keys({...p.vars, ...vars}).every(k => (p.vars[k] || 0) === (vars[k] || 0)));
-      // Old native slots have no route journal. Only adopt unambiguous, witnessed history.
-      if (matches.length === 1) {
-        data().trail = matches[0].trail.slice(); data().head = data().trail.slice();
-        data().headBase = data().base = matches[0].base || 0;
-        data().current = matches[0].node || matches[0].current || null;
-        data().via = matches[0].via || "";
-      }
-    }
     if (destination && node?.id === destination.id) {
       const arrived = destination;
       halt();
@@ -73,7 +53,7 @@
       if (arrived.type === "guide") ui.notice("已抵达「" + node.name + "」");
       else engine.whenPresented(sid, pos, code, () => ui.close(false));
     }
-    currentPoint = {sid, pos, vars, input, node: node?.id || null, trail: data().trail, base: data().base};
+    currentPoint = {sid, pos, vars, input, node: node?.id || null, trail: data().trail};
     data().read[addr] = true;
     if (node) {
       const from = data().current;
@@ -87,7 +67,7 @@
     }
     const snap = engine.snapshot();
     const record = (node || input) ? store.point(sid, pos, vars, node?.id || null, input) : null;
-    const resume = record || { ...currentPoint, current: data().current, via: data().via, key: "@resume", trail: data().trail.slice(), base: data().base };
+    const resume = record || { ...currentPoint, current: data().current, via: data().via, key: "@resume" };
     store.write(record, snap, resume);
     if (destination?.type === "guide" && node?.kind === "ending" && !routes.plan(currentPoint, destination.id)) {
       halt(); ui.notice("这次选择抵达了另一个结局。可从流程图再次前往目标。");
@@ -111,7 +91,6 @@
     const address = key + occurrence;
     data().answers[address] = [index, ...(data().answers[address] || []).filter(i => i !== index)];
     data().head = data().trail.slice();
-    data().headBase = data().base;
     store.write();
   }
   function input(sid, pos, choices, captions = []) {
@@ -121,10 +100,7 @@
       captions.forEach((label, index) => {
         const token = store.token(sid, pos, index);
         if (!label || menu[token]?.label === label) return;
-        // An older profile already remembers submitted answers, including loop visits.
-        const prefix = sid + ":" + pos + ":";
-        const tried = Object.entries(data().answers).some(([key, indexes]) => key.startsWith(prefix) && indexes.includes(index));
-        menu[token] = {label, tried};
+        menu[token] = {label, tried:menu[token]?.tried || false};
         changed = true;
       });
       if (changed) store.write();
@@ -148,10 +124,9 @@
     catch (err) { ui.notice("无法读取这个检查点：" + err.message); return false; }
     if (serial !== operation) return false;
     if (record && !snap) { ui.notice("这个检查点的存档未能读取。"); return false; }
-    const previousTrail = data().trail, previousNode = data().current, previousBase = data().base, previousVia = data().via;
-    halt(); destination = goal; pendingLoad = false;
+    const previousTrail = data().trail, previousNode = data().current, previousVia = data().via;
+    halt(); destination = goal;
     data().trail = record ? record.trail.slice() : [];
-    data().base = record?.base || 0;
     data().current = record?.node || record?.current || null;
     data().via = record?.via || "";
     const landing = goal && goal.type !== "guide";
@@ -160,7 +135,7 @@
     const ok = snap ? engine.restore(snap) : engine.restart();
     if (!ok) {
       halt(); ui.landing(false);
-      data().trail = previousTrail; data().current = previousNode; data().base = previousBase;
+      data().trail = previousTrail; data().current = previousNode;
       data().via = previousVia;
       ui.notice("原版游戏还在载入，进入标题画面后再试。");
     } else { active = true; ui.resumeButton(false); }
@@ -185,14 +160,15 @@
     return activate(job.record, goal, job.snap);
   }
   async function continueGame() {
-    await store.ready;
+    try { await store.flush(); }
+    catch (error) { ui.notice(error.message, true); return false; }
     if (data().resume) return activate(data().resume, null);
     return false;
   }
   window.FlowApp = { event, choice, input, jump, reset, loaded, continueGame,
     cancelJump() { ++operation; ui.planning(false); },
     stopGuide() { if (destination?.type === "guide") halt(); },
-    saveContext: () => ({trail: data().trail.slice(), current: data().current, via: data().via, base: data().base}),
+    saveContext: () => ({trail: data().trail.slice(), current: data().current, via: data().via}),
     get position() { return active ? currentPoint : data().resume; },
     get active() { return active; },
     get target() { return destination?.id || null; } };

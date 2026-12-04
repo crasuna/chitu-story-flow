@@ -37,7 +37,10 @@ window.FlowUI = (() => {
     get("open").onclick = open;
     get("close").onclick = close;
     get("continue").onclick = () => window.FlowApp.continueGame();
-    window.FlowState.ready.then(() => resumeButton(!window.FlowApp?.active && !!data().resume));
+    window.FlowState.ready.then(() => {
+      resumeButton(!window.FlowApp?.active && !!data().resume);
+      if (window.FlowState.error) notice(window.FlowState.error, true);
+    });
     get("explore").onclick = () => changeView("explore");
     const warning = get("warning");
     get("full").onclick = () => {
@@ -116,7 +119,8 @@ window.FlowUI = (() => {
     window.FlowEngine.pause();
     returnFocus = document.activeElement;
     dialog.hidden = false;
-    await window.FlowState.ready;
+    try { await window.FlowState.flush(); }
+    catch (error) { notice(error.message, true); }
     if (dialog.hidden) return;
     route = FlowRoutes.mapHistory(window.FlowApp.position, window.FlowState.points, data().read, data().seen);
     renderMap(data().current);
@@ -328,6 +332,7 @@ window.FlowUI = (() => {
   }
   function notice(text, persistent = false) {
     if (!root) mount();
+    if (window.FlowState.error) { text = window.FlowState.error; persistent = true; }
     const el = get("notice");
     clearTimeout(toastTimer);
     el.textContent = text; el.hidden = !text;

@@ -136,7 +136,7 @@
   GloableData.prototype.restore2 = function (serialized, collection) {
     if (!internalRestore && !collection && serialized) {
       const saved = JSON.parse(serialized);
-      notify("loaded", saved.Logic, saved.FlowRoute);
+      notify("loaded", saved.FlowRoute);
     }
     return loadSave.apply(this, arguments);
   };

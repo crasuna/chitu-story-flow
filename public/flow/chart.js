@@ -66,10 +66,7 @@ window.FlowChart = (() => {
     const history = data.links[key] || [], tokens = edge.tokens || [];
     const unique = alternatives.length === 1;
     const current = route.edges.has(key) && (unique || tokens.some(t => route.answers.has(key + "/" + t)));
-    // Older versions saved captions. Reuse one only when it identifies a single outlet.
-    const legacy = !!edge.label && history.includes(edge.label) &&
-      alternatives.filter(other => other.label === edge.label).length === 1;
-    const taken = current || (unique && history.length > 0) || tokens.some(t => history.includes(t)) || legacy;
+    const taken = current || (unique && history.length > 0) || tokens.some(t => history.includes(t));
     const shown = tokens.map(t => data.menus[edge.from]?.[t]?.label).find(Boolean);
     const label = full ? edge.label : shown || (taken && tokens.length ? edge.label : "");
     return {from:edge.from, to:edge.to, label, known:full || !!data.seen[edge.to],

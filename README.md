@@ -2,7 +2,9 @@
 
 **[下载最新版 Windows 完整包（64 位 ZIP）](https://github.com/crasuna/chitu-story-flow/releases/latest/download/chitu-story-flow-windows-x64.zip)** · [发行说明与 SHA-256](https://github.com/crasuna/chitu-story-flow/releases/latest) · [获取源码并构建](#从源码构建)
 
-将 ZIP 完整解压，进入「潜伏之赤途·全剧情版」，双击 **潜伏之赤途.exe**。游戏使用本机 Microsoft Edge WebView2 运行时，在独立窗口中离线播放。移动游戏时请复制整个文件夹。从 v1.0.0 或流程图试玩版升级时，先退出旧窗口，再在新版标题画面点 **继续上次**。原来的手动存档也能从游戏的读档菜单打开。
+将 ZIP 完整解压，进入「潜伏之赤途·全剧情版」，双击 **潜伏之赤途.exe**。游戏面向 Windows 10 / 11 x64，使用本机 Microsoft Edge WebView2 运行时离线播放。移动游戏时请复制整个文件夹。若提示游戏文件不完整，请重新完整解压。缺少运行时时，可以从启动提示打开[微软官方安装页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)。
+
+**v2.0 候选版从零开始收集。** v2.0 的手动档、自动续玩和流程图进度存放在 `%LOCALAPPDATA%\潜伏之赤途\全剧情版`。试玩版和 v1.x 使用原来的「流程图试玩版」目录，仍可用 [v1.2.0](https://github.com/crasuna/chitu-story-flow/releases/tag/v1.2.0) 续玩。
 
 ## 玩剧情与补收集
 
@@ -15,7 +17,7 @@
 - 地图用加粗箭头标出本次路线。点 **本次来自** 可以逐段回看，点 **上个抉择** 可以找到上一个选择节点。调查节点里的物品点击不会单独列为回溯步骤。
 - 点已看节点的 **从这里继续**，下一幕就是目标剧情或可操作的原版选项。沿途的地图节点都看过、需要的选择也答过时，会带着本次改选后的状态直达。若途中有未看节点、缺少答案，或当前路线已无法到达，游戏会提示原因并直接使用最近一次到达目标的有效旧档。
 - 当前路线和累计收集分别保存在本机。关闭游戏前会等待正在写入的进度保存完毕。
-- 旧版存档沿用原位置。地图用检查点和选项记录点亮能确认的路线，无法确定选了哪句话时保留淡线，下次走过后点亮。
+- 如果提示无法读取流程图进度，本次会停止写入。关闭并重新打开游戏可重试。保存中断时，关窗会提示最新进度尚未确认，重开后可从上一个成功保存的位置继续。
 
 ## 从源码构建
 
@@ -39,7 +41,7 @@ node task_plan/flow_edges_test.cjs
 node task_plan/flow_ending_audit.cjs --routes
 ```
 
-重新构建游戏后，以下命令在独立测试存档中启动实际游戏窗口，验证序章三岔口、地图开关和改选后的收集。日常游戏存档保存在 `%LOCALAPPDATA%\潜伏之赤途\流程图试玩版`，沿用试玩版的位置以便升级续玩。
+重新构建游戏后，以下命令使用独立测试存档启动游戏窗口，验证序章三岔口、地图开关和改选后的收集。单次测试成功后会删除临时文件；失败会输出保留位置。用 `-Profile` 显式指定的存档目录可跨次启动，由调用方管理。
 
 ```powershell
 .\desktop\test\probe.ps1 -Script .\desktop\test\prologue.js
@@ -47,9 +49,11 @@ node task_plan/flow_ending_audit.cjs --routes
 
 ## 发布 Windows 版
 
-推送到 `main` 或提交面向 `main` 的拉取请求时，GitHub Actions 会构建 Windows x64 ZIP，从 ZIP 解压并运行序章测试。维护者发版时，先在 `package.json` 更新版本，在 `CHANGELOG.md` 的对应版本标题下写好面向玩家的说明，一起提交到 `main`。
+推送到 `main` 或提交面向 `main` 的拉取请求时，GitHub Actions 会在新目录构建 Windows x64 ZIP，解压后验证序章双路线、手动存读档、跨启动续玩、关窗等待以及读写中断后的恢复。维护者发版时，先在 `package.json` 更新版本，在 `CHANGELOG.md` 的对应版本标题下写好面向玩家的说明，一起提交到 `main`。
 
-在 GitHub **Actions → 发布 Windows 版 → Run workflow** 选择 `main`，输入对应版本号（如 `v1.2.0`）。工作流从选定提交构建，用同一份 ZIP 再验证第五章分线，随后自动发布附件与 SHA-256。可以在本机执行 `.\desktop\package.ps1 -ReleaseTag v1.2.0` 验证该版本的打包和试玩步骤，产物在 `dist` 中。
+本地制作候选版用 `.\desktop\package.ps1 -Candidate rc1`。脚本从同一份 ZIP 再验证第五章分线，通过后在 `dist` 写入带版本号的 ZIP 和 SHA-256 文件。[v2.0.0-rc1 试玩与验收记录](desktop/test/v2.0.0-rc1.md)
+
+正式发布时，在 GitHub **Actions → 发布 Windows 版 → Run workflow** 选择 `main`，输入与 `package.json` 一致的版本号。工作流从选定提交构建并验收，然后发布附件和 SHA-256。可在本机用 `.\desktop\package.ps1 -ReleaseTag v2.0.0` 验证正式包和发行说明。
 
 ## 来源与致谢
 
