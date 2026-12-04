@@ -21,7 +21,11 @@ if (!$AssetsOnly) {
     $forms = Join-Path $sdk 'lib/net462/Microsoft.Web.WebView2.WinForms.dll'
     $exe = Join-Path $release '潜伏之赤途.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $manifest = Join-Path $PSScriptRoot 'app.manifest'
+    $gameVersion = (Get-Content -Raw -LiteralPath (Join-Path $project 'package.json') | ConvertFrom-Json).version
+    [xml]$appManifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'app.manifest')
+    $appManifest.assembly.assemblyIdentity.version = "$gameVersion.0"
+    $manifest = Join-Path $project 'dist/app.manifest'
+    $appManifest.Save($manifest)
     $program = Join-Path $PSScriptRoot 'Program.cs'
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32manifest:$manifest" "/out:$exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/reference:$core" "/reference:$forms" $program
     if ($LASTEXITCODE) { throw "编译失败 ($LASTEXITCODE)" }

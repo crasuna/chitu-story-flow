@@ -47,6 +47,12 @@ node task_plan/flow_ending_audit.cjs --routes
 .\desktop\test\probe.ps1 -Script .\desktop\test\prologue.js
 ```
 
+## 发布 Windows 版
+
+推送到 `main` 或提交面向 `main` 的拉取请求时，GitHub Actions 会构建 Windows x64 ZIP，从 ZIP 解压并运行序章测试。维护者发版时，先在 `package.json` 更新版本，在 `CHANGELOG.md` 的对应版本标题下写好面向玩家的说明，一起提交到 `main`。
+
+在 GitHub **Actions → 发布 Windows 版 → Run workflow** 选择 `main`，输入对应版本号（如 `v1.2.0`）。工作流从选定提交构建，用同一份 ZIP 再验证第五章分线，随后自动发布附件与 SHA-256。可以在本机执行 `.\desktop\package.ps1 -ReleaseTag v1.2.0` 验证该版本的打包和试玩步骤，产物在 `dist` 中。
+
 ## 来源与致谢
 
 《潜伏之赤途》原作为 **fantasia** 创作的橙光游戏。剧本、音乐、画面及原播放器的权利归各自权利人。游戏素材来自上游整理的橙光本地资源，上游也记录了社区玩家「天空的梦」修复版的来源。[上游项目与来源说明](https://github.com/YaoZeyuan/chitu/blob/cab81cf031a0eec0c240ecd3d7c1406ff2bf6df6/readme.md)

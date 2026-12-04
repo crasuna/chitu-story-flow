@@ -1,0 +1,121 @@
+name: 发布 Windows 版
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 正式版本号，例如 v1.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建 ZIP 并试玩
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: 验证发版分支
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: throw '请从 main 分支发布正式版。'
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: 安装锁定的依赖
+        run: |
+          $manager = (Get-Content -Raw package.json | ConvertFrom-Json).packageManager
+          $tools = Join-Path $env:RUNNER_TEMP 'chitu-tools'
+          npm install --global --prefix $tools $manager
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $tools 'pnpm.cmd') install --frozen-lockfile
+
+      - name: 核验剧情路线、分支和结局
+        run: node task_plan/flow_routes_test.cjs && node task_plan/flow_edges_test.cjs && node task_plan/flow_ending_audit.cjs --routes
+
+      - name: 准备 WebView2 运行时
+        run: |
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$client", "HKCU:\Software\$client") {
+            $version = Get-ItemPropertyValue -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+            if ($version -and [version]$version -gt [version]'0.0.0.0') {
+              Write-Host "WebView2 $version"
+              return
+            }
+          }
+          $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+          $setup = Start-Process -FilePath $installer -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode) { throw "WebView2 安装失败 ($($setup.ExitCode))" }
+
+      - name: 打包并在隔离存档中测试
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            ./desktop/package.ps1 -ReleaseTag $env:RELEASE_TAG
+          } else {
+            ./desktop/package.ps1
+          }
+
+      - name: 传递已验收的 ZIP 和发行说明
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-release
+          path: |
+            dist/chitu-story-flow-windows-x64.zip
+            dist/release-notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    name: 发布正式版
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: publish-windows-release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-release
+      - name: 上传并公开发行包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          archive=chitu-story-flow-windows-x64.zip
+          hash=$(sha256sum "$archive" | cut -d' ' -f1)
+          grep -Fxq "    $hash  $archive" <(tr -d '\r' < release-notes.md)
+          refs=$(git ls-remote --tags "https://github.com/$GH_REPO.git" "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")
+          if [[ -n "$refs" && "$(awk 'END {print $1}' <<< "$refs")" != "$GITHUB_SHA" ]]; then
+            echo "::error::版本标签已指向其他提交。"
+            exit 1
+          fi
+          if release=$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish); then
+            if ! jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" >/dev/null; then
+              echo "::error::这个版本已发布，或草稿属于其他提交。"
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "$archive" --clobber
+            gh release edit "$RELEASE_TAG" --notes-file release-notes.md --draft=false --latest
+          else
+            gh release create "$RELEASE_TAG" "$archive" --target "$GITHUB_SHA" --title "$RELEASE_TAG · 潜伏之赤途全剧情版" --notes-file release-notes.md --latest
+          fi
