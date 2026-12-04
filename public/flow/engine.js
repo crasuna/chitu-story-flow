@@ -94,18 +94,20 @@
       const result = show.apply(this, arguments);
       const event = this.eventData;
       if (!event || !this.visible || !this.buttons.length) return result;
-      const labels = [];
+      const labels = [], captions = [];
       const spots = event.code === 204 ? event.jumList.map(target =>
         event.mainLine.story.events[target - 1].Argv[1]) : null;
       for (const button of this.buttons) {
         const index = button.index;
         labels[index] = spots ? spots[index]
           : String(event.choiceArray?.[index] ?? event.data.Argv[index]);
+        // Picture hotspots have internal names but no caption on screen.
+        if (button.text) captions[index] = button.text;
       }
       input = event;
       // Some native presentations load their button images asynchronously.
       queueMicrotask(() => {
-        if (input === event) notify("input", event.mainLine.storyId, event.mainLine.pos, labels);
+        if (input === event) notify("input", event.mainLine.storyId, event.mainLine.pos, labels, captions);
       });
       return result;
     };
@@ -210,6 +212,18 @@
   }
 
   window.FlowEngine = {
+    whenPresented(sid, pos, code, reveal) {
+      const generation = routeGeneration;
+      const check = () => {
+        if (generation !== routeGeneration) return;
+        const line = game().currentLine, ui = UIManager.getInstance();
+        const panel = code === 100 ? ui.currentTalkUI : ui.textDif;
+        if (line?.storyId !== sid || line.pos !== pos ||
+            (panel?.visible && panel.eventData === line.currentShowEvent)) reveal();
+        else requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    },
     snapshot: () => beforeInput || nativeSnapshot(),
     vars() {
       const values = {};

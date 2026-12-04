@@ -1,3 +1,4 @@
 * text=auto eol=lf
 # Preserve the exact bytes of the bundled game and its resource manifest.
 public/** -text !eol
+public/flow/catalog.js whitespace=trailing-space,space-before-tab,cr-at-eol

@@ -23,7 +23,7 @@ $forms = Join-Path $scratch $dlls[1]
 if ($LASTEXITCODE) { throw '测试程序编译失败' }
 $env:CHITU_TEST_PROFILE = [IO.Path]::GetFullPath($Profile)
 $env:CHITU_QA_CHAPTERS = $Chapters -join ','
-$probeArgs = (Join-Path $release '潜伏之赤途.exe'), (Resolve-Path -LiteralPath $Script).Path
+$probeArgs = (Join-Path $release '潜伏之赤途.exe'), (Resolve-Path -LiteralPath $Script).Path, (Join-Path $PSScriptRoot 'map-controls.js')
 if ($Screenshot) { $probeArgs += [IO.Path]::GetFullPath($Screenshot) }
 & $program @probeArgs
 exit $LASTEXITCODE

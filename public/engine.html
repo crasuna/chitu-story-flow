@@ -176,7 +176,7 @@
 <script>
     if (new URLSearchParams(location.search).get("flow") === "1") {
         document.write('<link rel="stylesheet" href="/flow/style.css">');
-        ["engine", "catalog", "openings", "routes", "state", "g6.min", "ui", "app"].forEach(function (name) {
+        ["engine", "catalog", "openings", "routes", "project", "state", "g6.min", "chart", "ui", "app"].forEach(function (name) {
             document.write('<script src="/flow/' + name + '.js"><\/script>');
         });
     }

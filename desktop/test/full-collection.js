@@ -36,11 +36,8 @@ FlowApp.event = function(sid, pos) {
 async function pickTarget(node) {
   game().quickRun = false;
   await FlowUI.open();
-  const tab = document.querySelector('[data-ch="' + node.chapter + '"]');
-  if (tab.getAttribute("aria-pressed") !== "true") tab.click();
-  $("picker").value = node.id;
-  $("picker").dispatchEvent(new Event("change"));
-  if ($("picker").value !== node.id) throw Error("Missing map node " + node.name);
+  await mapTest.full();
+  await mapTest.click(node.id);
   firstEvent = false;
   $("go").click();
   await wait(() => firstEvent, "Restoring " + node.id);
@@ -108,6 +105,13 @@ for (const chapter of chapters) {
   counts.push($("counts").innerText);
 }
 if (!wanted.every(finished) || !counts.every(c => c.endsWith("100%"))) throw Error("Incomplete: " + progress() + " " + counts);
+const whole = $("total").textContent;
+$("explore").click();
+for (const [i, chapter] of chapters.entries()) {
+  document.querySelector('[data-ch="' + chapter + '"]').click();
+  if ($("counts").innerText !== counts[i] || $("total").textContent !== whole)
+    throw Error("两种地图的收集进度不同：" + chapter);
+}
 if (errors.length) throw Error(errors.join(" | "));
 return {chapters, nodes:wanted.length, endings:wanted.filter(n => n.verdicts).length,
   counts, whole:$("total").textContent, seconds:Math.round((Date.now()-started)/1000)};

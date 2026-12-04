@@ -65,7 +65,7 @@ def build_edges(nodes, programs):
     for sid, ops in programs.items():
         for pos, (op, *args) in ops.items():
             if op == "choose":
-                targets = [(location(sid, p), caption) for p, caption in zip(*args)]
+                targets = [(location(sid, p), (sid, pos, i)) for i, p in enumerate(args[0])]
             elif op == "if":
                 targets = [(location(sid, pos + 1), True), (location(sid, args[3]), False)]
             elif op == "story":
@@ -177,14 +177,25 @@ def build_edges(nodes, programs):
         walk([(pc, state) for pc in starts_by_node[source] for state in histories[pc]], stop)
     result = []
     for (src, dst), texts in labels.items():
-        label = " / ".join(sorted(texts - {""}))
+        guide = ""
         if dst == "62:364":
-            label = "调查超时，未触发回溯"
+            guide = "调查超时，未触发回溯"
         elif dst == "65:1":
-            label = "调查超时，持白纸触发回溯"
+            guide = "调查超时，持白纸触发回溯"
         elif src.startswith("32:") and dst in ("29:5", "33:5"):
-            label = "调查超时，已烧掉记事本" if dst == "29:5" else "调查超时，未烧掉记事本"
-        elif (src, dst) == ("62:187", "62:222"):
-            label = "箱子（暖炉）"
-        result.append({"from": src, "to": dst, "label": label})
+            guide = "调查超时，已烧掉记事本" if dst == "29:5" else "调查超时，未烧掉记事本"
+        if guide:
+            result.append({"from": src, "to": dst, "label": guide})
+            continue
+        choices = defaultdict(list)
+        for token in sorted(t for t in texts if isinstance(t, tuple)):
+            sid, pos, index = token
+            caption = programs[sid][pos][2][index]
+            # Two native copies of the same map question share the same physical outlet.
+            prompt = src if (sid, pos) in starts_by_node[src] else f"{sid}:{pos}"
+            choices[prompt, index, caption].append(f"{sid}:{pos}:{index}")
+        for (_, _, caption), tokens in choices.items():
+            result.append({"from": src, "to": dst, "label": caption, "tokens": tokens})
+        for condition in sorted(t for t in texts if isinstance(t, str)):
+            result.append({"from": src, "to": dst, "label": condition})
     return result

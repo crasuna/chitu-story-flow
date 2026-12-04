@@ -9,7 +9,7 @@ self.onmessage = ({data}) => {
     if (method === "closest") {
       const best = FlowRoutes.closest(...args);
       result = best ? {record: {key: best.record.key}, route: best.route} : null;
-    } else if (method === "plan" || method === "afterChoice") {
+    } else if (method === "plan" || method === "afterChoice" || method === "knownRoute") {
       result = FlowRoutes[method](...args);
     } else {
       throw new Error("Unknown route operation: " + method);

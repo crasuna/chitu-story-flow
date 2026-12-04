@@ -44,7 +44,7 @@ internal static class HostProbe
                     if (payload.StartsWith("progress ")) Console.WriteLine(payload);
                     else response.TrySetResult(payload);
                 };
-                string code = File.ReadAllText(args[1], Encoding.UTF8);
+                string code = File.ReadAllText(args[2], Encoding.UTF8) + "\n" + File.ReadAllText(args[1], Encoding.UTF8);
                 string chapters = Environment.GetEnvironmentVariable("CHITU_QA_CHAPTERS") ?? "";
                 if (!System.Text.RegularExpressions.Regex.IsMatch(chapters, @"^([0-7](,[0-7])*)?$"))
                     throw new ArgumentException("无效的测试章节。");
@@ -57,8 +57,8 @@ internal static class HostProbe
                 string report = await response.Task;
                 Console.WriteLine(report);
                 status = report.StartsWith("{\"ok\":true") ? 0 : 1;
-                if (args.Length > 2)
-                    using (var file = File.Create(args[2])) await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+                if (args.Length > 3)
+                    using (var file = File.Create(args[3])) await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
             finally { form.Close(); }

@@ -31,10 +31,7 @@ async function visit(id) {
   const n = FlowCatalog.nodes.find(item => item.id === id);
   check(n, '缺少地图节点 ' + id);
   await FlowUI.open();
-  const picker = document.querySelector('#flow-picker');
-  if (!Array.from(picker.options).some(item => item.value === id)) document.querySelector('[data-ch="' + n.chapter + '"]').click();
-  picker.value = id; picker.dispatchEvent(new Event('change'));
-  check(picker.value === id, '定位 ' + id);
+  await mapTest.click(id);
   document.querySelector('#flow-go').click();
   await wait(() => !FlowUI.isOpen, '回到原版画面');
   await wait(() => FlowState.data.current === id && !FlowApp.target && loc() === id, '抵达 ' + id, true);
@@ -65,9 +62,9 @@ async function checkCorridor(parent, option) {
   const saved = FlowState.data.resume.key, trail = FlowState.data.trail.join(",");
   check(control("back").textContent.includes(option), "走廊应显示实际选项");
   control("back").click();
-  check(control("picker").value === parent && control("answer").textContent.includes(option), "点实际来路");
+  check(mapTest.selected === parent && control("answer").textContent.includes(option), "点实际来路");
   control("decision").click();
-  check(control("picker").value === "12:117" && saved === FlowState.data.resume.key, "查看更早的午宴选择");
+  check(mapTest.selected === "12:117" && saved === FlowState.data.resume.key, "查看更早的午宴选择");
   window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
   check(!FlowUI.isOpen && trail === FlowState.data.trail.join(",") && loc() === "14:8", "Esc 应返回走廊原画面");
 }
@@ -93,7 +90,7 @@ let steps = 0;
 while (!control("back").hidden && document.querySelector('[data-ch="3"]').getAttribute("aria-pressed") === "true" && ++steps < 100)
   control("back").click();
 check(document.querySelector('[data-ch="2"]').getAttribute("aria-pressed") === "true" && steps > 0, "沿本次来路跨回上一章");
-control("locate").click(); check(control("picker").value === "24:366", "定位实际游戏位置");
+control("locate").click(); check(mapTest.selected === "24:366", "定位实际游戏位置");
 FlowUI.close();
 check(score(15) === 1 && score(10) === 12 && ['15:33','18:171','24:330'].every(id => arrivals.has(id)), '两章实际分支状态');
 await visit('15:165'); await pick('15:165',0);

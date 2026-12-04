@@ -36,10 +36,7 @@ async function hotspot(x, y, index) {
 }
 async function returnToRoom(sid, pos) {
   await FlowUI.open();
-  document.querySelector('[data-ch="6"]').click();
-  const picker = document.querySelector('#flow-picker');
-  picker.value = '62:187'; picker.dispatchEvent(new Event('change'));
-  check(picker.value === '62:187', '共用调查节点');
+  await mapTest.click("62:187");
   const snapshots = menus.length;
   document.querySelector('#flow-go').click();
   await wait(() => menus.length > snapshots && !FlowUI.isOpen, '回跳后重新展示调查菜单');
@@ -58,6 +55,19 @@ for (const [sid, pos, deduction] of [[62,187,253],[67,49,115]]) {
   game().gameMainData.System.StartStoryId = sid;
   check(FlowEngine.restart(), '进入原剧本');
   game().quickRun = true;
+  if (sid === 67) {
+    await wait(() => address() === "67:2", "重返安宅的入口", true);
+    check(![...FlowState.points.values()].some(p => p.sid === 67 && p.node === "62:187"), "新版入口还没有自己的调查存档");
+    const entered = [], prior = FlowApp.event;
+    await FlowUI.open();
+    await mapTest.full();
+    await mapTest.click("62:187");
+    FlowApp.event = function(s, p) { entered.push(s + ":" + p); return prior.apply(this, arguments); };
+    document.querySelector("#flow-go").click();
+    await wait(() => !FlowUI.isOpen, "从共用节点直接进入重返版本");
+    FlowApp.event = prior;
+    check(entered[0] === "67:49" && address() === "67:49", "跳过初访旧档和中间对白，落到本次的真实入口");
+  }
   if (sid === 62) for (const [p,index] of [[32,1],[102,0],[109,1]]) {
     await prompt(sid,p); check(FlowEngine.choose(index), '取得白纸的路线');
   }
@@ -66,8 +76,9 @@ for (const [sid, pos, deduction] of [[62,187,253],[67,49,115]]) {
   const element = name => document.getElementById("flow-" + name);
   await FlowUI.open();
   element("back").click();
-  const entrance = element("picker").value;
+  const entrance = mapTest.selected;
   check(entrance !== "62:187", "调查之前的地图节点");
+  if (sid === 67) check(entrance === "67:2", "直达调查的本次来路应是重返安宅");
   FlowUI.close();
   const labels = menus.at(-1).labels;
   check(labels.length === 13 && labels[1] === '香皂' && labels[6] === '箱子' && labels[12] === '推理', '13 个原版标签');
@@ -97,9 +108,9 @@ for (const [sid, pos, deduction] of [[62,187,253],[67,49,115]]) {
   await FlowUI.open();
   check(element("back").textContent.includes("安四贤家的调查") && element("back").textContent.includes("推理"), "推理来自调查节点");
   element("decision").click();
-  check(element("picker").value === "62:187" && element("answer").textContent.includes("推理"), "上个抉择回到地图上的 B");
+  check(mapTest.selected === "62:187" && element("answer").textContent.includes("推理"), "上个抉择回到地图上的 B");
   element("back").click();
-  check(element("picker").value === entrance, "C → B → A，中间无需翻调查点击");
+  check(mapTest.selected === entrance, "C → B → A，中间无需翻调查点击");
   window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
   check(address() === sid + ":" + deduction && progress === JSON.stringify([FlowState.data.trail, FlowState.data.seen]), "回看不改变现场");
   tested.push({sid, hotspot:pos, buttons:labels.length, restored:true, deduction, steps:FlowState.data.trail.slice(-3)});

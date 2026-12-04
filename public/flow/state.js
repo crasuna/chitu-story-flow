@@ -2,7 +2,7 @@
 window.FlowState = (() => {
   const fresh = () => ({
     seen: {}, read: {}, answers: {}, head: [], trail: [], current: null, resume: null, clock: 0,
-    base: 0, headBase: 0
+    base: 0, headBase: 0, view: "explore", fullAccepted: false, links: {}, menus: {}, via: ""
   });
   const points = new Map();
   let data = fresh();
@@ -29,12 +29,17 @@ window.FlowState = (() => {
     ]);
     if (saved) data = { ...fresh(), ...saved };
     for (const record of records) points.set(record.key, record);
+    if (saved && !saved.links) {
+      data.links = window.FlowRoutes.recoverLinks(points);
+      write();
+    }
   })().catch(fail);
 
   function point(sid, pos, vars, node, input) {
     const trail = data.trail.slice();
     const key = JSON.stringify(data.base ? [sid, pos, trail, data.base] : [sid, pos, trail]);
-    return { key, sid, pos, vars, node, input, trail, base: data.base, time: ++data.clock };
+    return { key, sid, pos, vars, node, input, trail, current: data.current, via: data.via,
+      base: data.base, time: ++data.clock };
   }
   function write(record, snapshot, resume) {
     if (!db) return;
@@ -96,28 +101,57 @@ window.FlowState = (() => {
     return window.FlowRoutes[method](...args);
   }
   const light = (r, key) => ({sid:r.sid, pos:r.pos, vars:r.vars, input:r.input, time:r.time, key});
+  async function readable(records) {
+    for (const record of records) {
+      const snap = await snapshot(record.key);
+      if (window.FlowProject.matches(snap, record)) return {record, snap};
+    }
+    return null;
+  }
   async function checkout(node) {
     const records = [...points.values()].sort((a, b) => b.time - a.time);
     const head = data.head;
     const onHead = r => (r.base || 0) === data.headBase;
     const arrivals = records.filter(r => r.node === node.id);
-    if (data.seen[node.id] && arrivals.length) {
-      const direct = arrivals.find(r => onHead(r) && prefix(r.trail, head));
-      if (direct) return { record: direct, type: "direct" };
-      // Only the state AFTER the last explicit choice may stand in for the current route.
-      // Looking further back would silently undo the very answer the player just changed.
+    if (data.seen[node.id]) {
+      const here = data.resume;
+      const localEntrance = here && onHead(here) && prefix(here.trail, head) &&
+        node.anchors.some(a => a.sid === here.sid && a.pos >= here.pos);
+      const matching = arrivals.filter(r => onHead(r) && prefix(r.trail, head) && (!localEntrance || r.sid === here.sid));
+      const direct = await readable(matching.sort((a,b) => b.trail.length - a.trail.length));
+      if (direct) return {...direct, type:"direct"};
+      const old = await readable(arrivals);
+      if (!old) throw new Error("这里的目标存档无法读取。");
       const atHead = records.filter(r => onHead(r) && same(r.trail, head));
-      for (const record of atHead) {
-        if (await query("plan", [light(record), node.id])) return { record, type: "replay", history: arrivals[0].trail };
-      }
+      if (here && onHead(here) && same(here.trail, head) && here.key !== atHead[0]?.key) atHead.unshift(here);
       if (head.length) {
-        const [sid, pos, index] = head[head.length - 1].split(":").map(Number);
+        const [sid, pos] = head.at(-1).split(":").map(Number);
         const before = records.find(r => onHead(r) && r.sid === sid && r.pos === pos && same(r.trail, head.slice(0, -1)));
-        if (before && await query("afterChoice", [light(before), index, node.id])) {
-          return { record: before, type: "replay", force: index, history: arrivals[0].trail };
-        }
+        if (before) atHead.push(before);
       }
-      return { record: arrivals[0], type: "historical" };
+      let reason = "当前选择无法到达这里";
+      for (const start of atHead) {
+        const force = start.trail.length < head.length ? Number(head.at(-1).split(":")[2]) : null;
+        const arrival = await query("knownRoute", [start, node.id, data.seen, data.answers, old.record.trail, force]);
+        if (arrival.reason) {
+          if (arrival.reason !== "当前选择无法到达这里") reason = arrival.reason;
+          continue;
+        }
+        const source = await readable([start]);
+        if (!source) continue;
+        const frame = await readable(arrivals.filter(r => r.sid === arrival.sid && r.pos === arrival.pos)) || old;
+        let past = [];
+        const starts = records.filter(r => (r.base || 0) === (frame.record.base || 0) && prefix(r.trail, frame.record.trail))
+          .sort((a, b) => a.trail.length - b.trail.length || a.time - b.time);
+        for (const seed of starts) {
+          const spans = window.FlowRoutes.historySpans(seed, frame.record);
+          if (spans) { past = spans; break; }
+        }
+        const snap = await window.FlowProject.prepare(source.snap, arrival, frame.snap, past);
+        return {type:"direct", snap, record:{sid:arrival.sid, pos:arrival.pos, node:node.id,
+          base:start.base, trail:arrival.trail, vars:arrival.vars}};
+      }
+      return {...old, type:"historical", reason};
     }
     const inputs = records.filter(r => r.input);
     const best = inputs.length && await query("closest", [inputs.map(light), node.id]);

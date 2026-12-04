@@ -15,10 +15,10 @@ const stage = () => g.currentLine?.currentEvent?.Code;
 async function checkMap() {
     await FlowUI.open();
     const get = name => document.getElementById("flow-" + name);
-    check(get("picker").value === "2:51" && !get("back").hidden, "存档应有老师提问的实际来路");
+    check(mapTest.selected === "2:51" && !get("back").hidden, "存档应有老师提问的实际来路");
     check(get("answer").textContent.includes(FlowCatalog.program[2][51][2][0]), "从存档核对原版答复");
     get("back").click();
-    check(get("picker").value === "2:26", "上一幕应是同一路线的 2:26");
+    check(mapTest.selected === "2:26", "上一幕应是同一路线的 2:26");
     FlowUI.close();
 }
 const guardKey = 'chitu-test:two-launches';
@@ -47,6 +47,11 @@ if (!previous) {
     mediator('SaveFileUIMediator').onSelect(1);
     ui().closeAllView(true);
     localStorage.setItem(guardKey, JSON.stringify(saved));
+    // Reopen a pre-exploration profile on launch two. Keep its real native slots,
+    // seen flags, variable snapshots and trail, exactly as the old player did.
+    for (const field of ["links","menus","view","fullAccepted","via"]) delete state[field];
+    FlowState.write();
+    await FlowState.flush();
     return { launch: 1, manual: JSON.parse(slot).Logic.Pos, resume: saved.resume, trail: saved.trail, seen: saved.seen };
 }
 await waitFor(() => Main.LOADCOMPLETE && g.iMain && (mediator('TitleUIMediator') || ui().popMessageLayer?.numChildren) &&
@@ -55,6 +60,7 @@ document.querySelector('#flow-continue').click();
 await waitFor(() => same(position(), previous.resume) && stage() === 100 && ui().currentTalkUI.visible, '精确续玩');
 check(same(FlowState.data.trail, previous.trail), '选择记录持久化');
 check(previous.seen.every(key => FlowState.data.seen[key]), '收集记录持久化');
+check(FlowState.data.view === "explore" && FlowState.data.links["2:26>2:51"], "旧检查点恢复已走过的连线");
 check(localStorage.getItem(previous.slotKey) === previous.slot, '原版存档数据有变化');
 await checkMap();
 ui().showView(new view.SaveFileUI(false, false), view.SaveFileUIMediator.NAME);

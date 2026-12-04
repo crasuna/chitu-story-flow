@@ -207,8 +207,31 @@
     return variables;
   }
 
+  function nextPosition(e, vars, index) {
+    const [kind, a, b, c, d, , variableRhs] = e.op;
+    if (kind === "choose") return a[index];
+    if (kind === "if") {
+      const left = vars[a] ??= 0, right = variableRhs ? (vars[c] ??= 0) : c;
+      if (!conditions[b](left, right)) return d;
+    }
+    if (kind === "set" || kind === "add" || kind === "sub") {
+      const rhs = c ? (vars[b] ??= 0) : b;
+      vars[a] = kind === "set" ? rhs : (vars[a] || 0) + (kind === "add" ? rhs : -rhs);
+    }
+    return kind === "goto" ? a : kind === "story" ? 0 : e.pos + 1;
+  }
+
   // The existing journal supplies the answers. Never pick an alternative to complete a map trace.
-  function walkHistory(start, end, onEvent) {
+  function appendSpan(spans, sid, start, end) {
+    if (start > end) return;
+    const last = spans.at(-1);
+    if (last && last.sid === sid && last.end + 1 === start) last.end = end;
+    else spans.push({sid, start, end});
+  }
+  // These three unmapped menus contain only dialogue or empty option bodies.
+  const optionalMenus = new Set(["15:252", "24:201", "26:11"]);
+  function afterOptional(e) { return program[e.sid][e.pos + 1][1]; }
+  function walkHistory(start, end, onEvent, spans) {
     const vars = values(start), goal = values(end);
     let {sid, pos} = start, i = start.trail.length;
     for (let budget = (end.trail.length - i + 1) * (events.length + 1); budget > 0; budget--) {
@@ -217,29 +240,114 @@
       const arrived = sid === end.sid && pos <= end.pos && end.pos <= e.pos && i === end.trail.length;
       if (arrived && (!end.vars || goal.every((v, k) => v === vars[k]))) {
         if (end.pos === e.pos && !onEvent(e, i, vars)) return false;
+        if (spans) appendSpan(spans, sid, pos, end.pos - 1);
         return true;
       }
       if (!onEvent(e, i, vars)) return false;
-      const [kind, a, b, c, d, , variableRhs] = e.op;
-      pos = e.pos + 1;
+      if (spans) appendSpan(spans, sid, pos, e.pos);
+      const [kind, a] = e.op;
+      let index;
       if (kind === "choose") {
-        const [story, prompt, index] = (end.trail[i++] || "").split(":").map(Number);
+        const [story, prompt, answer] = (end.trail[i] || "").split(":").map(Number);
+        if ((story !== sid || prompt !== e.pos) && optionalMenus.has(sid + ":" + e.pos)) {
+          pos = afterOptional(e);
+          continue;
+        }
+        i++;
+        index = answer;
         if (story !== sid || prompt !== e.pos || !Number.isInteger(index) || a[index] == null) return false;
-        pos = a[index];
-      } else if (kind === "if") {
-        if (!conditions[b](vars[a], variableRhs ? vars[c] : c)) pos = d;
-      } else if (kind === "set" || kind === "add" || kind === "sub") {
-        const rhs = c ? vars[b] : b;
-        vars[a] = kind === "set" ? rhs : vars[a] + (kind === "add" ? rhs : -rhs);
-      } else if (kind === "goto") pos = a;
-      else if (kind === "story") { sid = a; pos = 0; }
-      else if (kind === "end") return false;
+      }
+      if (kind === "end") return false;
+      pos = nextPosition(e, vars, index);
+      if (kind === "story") sid = a;
     }
     return false;
   }
   const anchors = new Map(nodes.flatMap(n => n.anchors.map(a => [a.sid + ":" + a.pos, n])));
-  function mapHistory(end, points, read) {
-    const empty = () => ({nodes:new Map(), edges:new Set()});
+  function knownRoute(start, id, seen, answers, history, force) {
+    const vars = {...start.vars}, trail = start.trail.slice(), spans = [];
+    const occurrences = new Map(), previous = new Map();
+    for (const t of trail) {
+      const key = t.slice(0, t.lastIndexOf(":"));
+      occurrences.set(key, (occurrences.get(key) || 0) + 1);
+    }
+    for (const t of history) {
+      const sep = t.lastIndexOf(":"), key = t.slice(0, sep);
+      if (!previous.has(key)) previous.set(key, []);
+      previous.get(key).push(Number(t.slice(sep + 1)));
+    }
+    let {sid, pos} = start;
+    for (let budget = (Object.keys(answers).length + history.length + 2) * (events.length + 1); budget--; ) {
+      const e = events[location(sid, pos)];
+      if (!e) break;
+      const key = sid + ":" + e.pos, node = anchors.get(key);
+      const at = {sid, pos:e.pos, vars};
+      const entered = node && (!node.verifyRoute || isEndingEntry(at, node.id));
+      const reached = entered && node.id === id;
+      appendSpan(spans, sid, pos, e.pos - Number(!!reached));
+      if (reached) return {...at, trail, spans};
+      if (entered && !seen[node.id]) return {reason:"途中有未看的剧情"};
+      const [kind, a] = e.op;
+      let index;
+      if (kind === "choose") {
+        const n = occurrences.get(key) || 0;
+        const candidates = force != null ? [force] : [...(answers[key + ":" + n] || []), previous.get(key)?.[n]];
+        const known = candidates.filter(i => Number.isInteger(i) && a[i] != null);
+        if (!known.length && optionalMenus.has(key)) { pos = afterOptional(e); continue; }
+        if (!known.length) return {reason:"途中有尚未回答的选择"};
+        index = known.find(i => search(at, id, i));
+        if (index == null) break;
+        force = null;
+        occurrences.set(key, n + 1);
+        trail.push(key + ":" + index);
+      }
+      if (kind === "end") break;
+      pos = nextPosition(e, vars, index);
+      if (kind === "story") sid = a;
+    }
+    return {reason:"当前选择无法到达这里"};
+  }
+
+  function historySpans(start, end) {
+    const spans = [];
+    return walkHistory(start, end, () => true, spans) ? spans : null;
+  }
+
+  // Old profiles have checkpoints but no edge journal. Both ends must agree on the
+  // recorded answers and variables, and no other map node may lie between them.
+  function recoverLinks(points) {
+    const visits = new Map(), links = {};
+    for (const p of points.values()) {
+      if (!p.node || !Array.isArray(p.trail)) continue;
+      if (!visits.has(p.node)) visits.set(p.node, []);
+      visits.get(p.node).push(p);
+    }
+    for (const {from, to} of FlowCatalog.edges) {
+      if (from === to || !visits.has(from) || !visits.has(to)) continue;
+      for (const start of visits.get(from)) for (const end of visits.get(to)) {
+        if ((start.base || 0) !== (end.base || 0) || start.trail.length > end.trail.length ||
+            !start.trail.every((answer, i) => answer === end.trail[i])) continue;
+        const address = start.sid + ":" + start.pos;
+        const token = end.trail[start.trail.length];
+        const op = program[start.sid]?.[start.pos];
+        const label = op?.[0] === "choose" && token?.startsWith(address + ":")
+          ? op[2][Number(token.split(":")[2])] || "" : "";
+        const key = from + ">" + to;
+        if (links[key]?.includes(label)) continue;
+        const matched = walkHistory(start, end, (event, i, vars) => {
+          const n = anchors.get(event.sid + ":" + event.pos);
+          if (!n || (n.verifyRoute && !isEndingEntry({sid:event.sid,pos:event.pos,vars}, n.id))) return true;
+          if (n.id === from) return event.sid === start.sid && event.pos === start.pos && i === start.trail.length;
+          return n.id === to && event.sid === end.sid && event.pos === end.pos && i === end.trail.length;
+        });
+        if (matched) (links[key] ??= []).push(label);
+      }
+    }
+    return links;
+  }
+
+  function mapHistory(end, points, read, seen = {}) {
+    const empty = () => ({nodes:new Map(), edges:new Set(), answers:new Set()});
     if (!end || !Array.isArray(end.trail)) return empty();
     const candidates = [...points.values()].filter(p => p.node && (p.base || 0) === (end.base || 0) &&
       p.trail.length <= end.trail.length && p.trail.every((t,i) => t === end.trail[i]));
@@ -248,16 +356,25 @@
     const witnesses = new Map(candidates.map(p => [p.sid + ":" + p.pos + "/" + p.trail.length, p]));
     for (const start of candidates) {
       const route = empty(), menus = [];
-      let last = null;
+      let last = null, via = null;
       const reached = walkHistory(start, end, (e, i, vars) => {
         if (e.op[0] === "story") menus.length = 0;
         const address = e.sid + ":" + e.pos, n = anchors.get(address);
-        if (!n || (n.verifyRoute && !isEndingEntry({sid:e.sid,pos:e.pos,vars}, n.id))) return true;
+        const token = end.trail[i];
+        const answer = e.op[0] === "choose" && token?.startsWith(address + ":") ? token : null;
+        if (!n || (n.verifyRoute && !isEndingEntry({sid:e.sid,pos:e.pos,vars}, n.id))) {
+          if (answer) via = answer;
+          return true;
+        }
         const witness = witnesses.get(address + "/" + i);
-        if (!read[address] || (witness && !vars.every((v,k) => v === (witness.vars[k] || 0)))) return false;
+        if ((!read[address] && !seen[n.id]) || (witness && !vars.every((v,k) => v === (witness.vars[k] || 0)))) return false;
         const menu = n.kind === "choice" && e.op[0] === "choose";
         if (last?.id !== n.id) {
-          if (last) route.edges.add(last.id + ">" + n.id);
+          if (last) {
+            const pair = last.id + ">" + n.id;
+            route.edges.add(pair);
+            if (via) route.answers.add(pair + "/" + via);
+          }
           // A menu loop keeps the room's entrance. A later story can enter the same map node anew.
           const back = menu ? menus.findIndex(m => m.event === e.id) : -1;
           if (back >= 0) {
@@ -269,7 +386,7 @@
           }
           route.nodes.set(n.id, last);
         }
-        const token = end.trail[i];
+        via = answer;
         last.answer = menu && token?.startsWith(address + ":") ? e.op[2][Number(token.split(":")[2])] : null;
         return true;
       });
@@ -377,6 +494,6 @@
   }
   globalThis.FlowRoutes = {
     plan: (state,id) => search(state,id,null), afterChoice: (state,index,id) => search(state,id,index),
-    closest, isEndingEntry, checkOpening, mapHistory
+    closest, isEndingEntry, checkOpening, mapHistory, knownRoute, historySpans, recoverLinks
   };
 })();

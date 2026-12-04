@@ -31,6 +31,15 @@ for (const node of nodes) {
 
 const options = (state, id) => FlowRoutes.plan(state, id)?.steps.map(s => s.index);
 const menu = (sid, pos, vars = {}) => ({sid, pos, vars});
+for (const [sid,pos,target] of [[15,252,"15:265"],[26,11,"26:33"],[24,201,"25:5"]]) {
+  const join = FlowCatalog.program[sid][pos + 1][1];
+  for (let p = pos + 1; p < join; p++) assert.ok([100,108,102].includes(original[sid]._events[p].Code));
+  const start = {...menu(sid,pos), trail:[]};
+  const arrival = FlowRoutes.knownRoute(start, target, Object.fromEntries(nodes.map(n => [n.id,true])), {}, []);
+  assert.equal(arrival.sid + ":" + arrival.pos, target);
+  assert.deepEqual(arrival.trail, []);
+  assert.deepEqual(FlowRoutes.historySpans(start, arrival), arrival.spans);
+}
 const outgoing = (sid, pos, index, id, vars = {}) => FlowRoutes.afterChoice(menu(sid, pos, vars), index, id);
 // Two alternatives reach the exact same ending, including its alternate event location.
 assert.ok(outgoing(2, 134, 2, "2:166"));
@@ -87,6 +96,19 @@ const toReturn = FlowRoutes.plan(opening, "67:2").steps.map(s => [s.sid, s.pos, 
 assert.ok(toReturn.some(token => token.startsWith("62:187:")));
 const start = {...menu(1, 3), node:"1:3", trail:[]};
 const points = new Map([[start.node, start]]);
+// A hotel visit and a library fork may coexist without taking the library-to-hotel option.
+const checkpoint = (pos, trail, base = 0) => ({...menu(2,pos), node:"2:" + pos, trail, base});
+const night = checkpoint(134, []);
+const hotel = checkpoint(137, ["2:134:0"]);
+const library = checkpoint(149, ["2:134:1"]);
+const libraryFork = checkpoint(175, library.trail);
+const migrated = FlowRoutes.recoverLinks([night, hotel, library, libraryFork]);
+assert.deepEqual(migrated["2:134>2:137"], [FlowCatalog.program[2][134][2][0]]);
+assert.deepEqual(migrated["2:134>2:149"], [FlowCatalog.program[2][134][2][1]]);
+assert.deepEqual(migrated["2:149>2:175"], [""]);
+assert.equal(migrated["2:175>2:137"], undefined);
+assert.deepEqual(FlowRoutes.recoverLinks([night, {...hotel, base:1}]), {});
+assert.deepEqual(FlowRoutes.recoverLinks([night, {...hotel, vars:{9:5}}]), {});
 const read = Object.fromEntries(nodes.flatMap(n => n.anchors.map(a => [a.sid + ":" + a.pos, true])));
 const room = {sid:67, pos:49, node:"62:187", trail:toReturn.concat("67:49:1", "67:49:5", "67:49:0")};
 const map = FlowRoutes.mapHistory(room, points, read);

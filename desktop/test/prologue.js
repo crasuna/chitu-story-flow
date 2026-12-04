@@ -33,8 +33,44 @@ const here = (sid, pos) => {
 };
 await until(() => window.Main?.LOADCOMPLETE && window.FlowApp && $("open"), "等待标题画面");
 await FlowState.ready;
-$("open").click();
-await until(() => $("picker").options.length, "打开流程图");
+await FlowUI.open();
+const visited = () => drawing.getNodes().map(n => n.getID());
+const routeKey = "qa-explored-night";
+if (localStorage.getItem(routeKey)) {
+  if (localStorage.getItem(routeKey) === "full") {
+    check(FlowState.data.view === "full" && document.querySelectorAll("[data-ch]").length === 8, "下次启动沿用完整图偏好");
+    return {launch:3, persistedView:"full"};
+  }
+  check(FlowState.data.view === "explore" && mapTest.selected === "2:149", "重开后回到探索图当前位置");
+  await mapTest.click("2:134");
+  check(visited().includes("2:137") && visited().includes("2:149") &&
+    $("next").querySelectorAll("p").length === 1, "两次到访和剩余一条未探索选项均已保存");
+  const bold = drawing.getEdges().filter(e => e.getModel().source === "2:134" && e.getModel().style.lineWidth > 2);
+  check(bold.length === 1 && bold[0].getModel().target === "2:149", "重开后的本次路线指向图书馆");
+  FlowUI.close();
+  check(await FlowApp.continueGame(), "继续图书馆路线");
+  FlowEngine.fastForward(true);
+  await until(() => here(2,175), "图书馆里的下一个抉择");
+  FlowEngine.fastForward(false);
+  await FlowUI.open();
+  check(visited().includes("2:137") && visited().includes("2:175"), "旅馆与新岔口都在探索图中");
+  check(drawing.getEdges().some(e => e.getModel().source === "2:175" && e.getModel().target === "2:137" &&
+    e.getModel().state === "untraveled") && $("next").querySelector('[data-route="untraveled"]'), "已知旅馆直接连接，未走的去向保留淡线");
+  $("full").click();
+  check(!$("warning").open && FlowState.data.view === "full", "重开时记住剧透确认");
+  localStorage.setItem(routeKey, "full");
+  return {launch:2, persistedBranches:2, unexplored:1};
+}
+check(!$("empty").hidden && !document.querySelector("[data-ch]") && !document.querySelector("#flow-canvas canvas"), "初次打开应为空地图");
+check($("total").textContent.includes("0 / 317") && $("counts").textContent.includes("0%"), "空地图也应显示全剧进度");
+check(!$("picker") && !$("missing"), "已移除两个定位控件");
+$("full").click();
+check($("warning").open && $("warning").innerText.includes("完整图会显示未玩剧情、结局和触发条件"), "首次确认剧透");
+const dismissed = new Promise(done => $("warning").addEventListener("close", done, {once:true}));
+$("warning").querySelector('[value="cancel"]').click();
+await dismissed;
+check(!$("empty").hidden && FlowState.data.view === "explore" && !FlowState.data.fullAccepted, "取消后仍是空白探索图");
+await mapTest.full();
 check($("counts").innerText.includes("0 / 8"), "新档的序章分支应为零");
 check($("counts").innerText.includes("0 / 3"), "新档的序章结局应为零");
 document.querySelector("[data-ch='1']").click();
@@ -45,18 +81,17 @@ const byId = new Map(FlowCatalog.nodes.map(n => [n.id, n]));
 for (const tab of tabs) {
   tab.click();
   const local = FlowCatalog.nodes.filter(n => n.chapter === Number(tab.dataset.ch));
-  check($("picker").options.length === local.length, "章节节点数 " + tab.textContent);
-  $("missing").click();
-  check(!!byId.get($("picker").value).collect, "应定位到未收集的剧情或结局");
+  check(local.every(n => visited().includes(n.id)), "章节节点数 " + tab.textContent);
 }
 const cross = FlowCatalog.edges.find(e => byId.get(e.from).chapter === 3 && byId.get(e.to).chapter === 4);
 document.querySelector("[data-ch='3']").click();
-$("picker").value = cross.from;
-$("picker").dispatchEvent(new Event("change"));
+await mapTest.click(cross.from);
 const exit = [...$("next").querySelectorAll("button")].find(b => b.textContent.includes("第四章"));
 check(!!exit, "第三章末尾的跨章路线");
 exit.click();
-check($("picker").value === cross.to && $("status").textContent.includes("第四章"), "点跨章路线进入下一章");
+check(mapTest.selected === cross.to && $("status").textContent.includes("第四章"), "点跨章路线进入下一章");
+$("explore").click();
+check(!$("empty").hidden && !Object.keys(FlowState.data.seen).length, "只浏览完整图不会收集剧情");
 $("close").click();
 FlowEngine.restart();
 FlowEngine.fastForward(true);
@@ -67,7 +102,10 @@ check(FlowEngine.choose(1), "回答薛梅");
 await until(() => here(2, 134), "上海的夜晚");
 FlowEngine.fastForward(false);
 $("open").click();
-await until(() => $("picker").value === "2:134", "打开地图时应定位当前选择");
+await until(() => mapTest.selected === "2:134", "打开地图时应定位当前选择");
+check(document.querySelectorAll("[data-ch]").length === 1 && $("hint").hidden &&
+  $("counts").textContent.includes("结局 0 / 3") && $("counts").textContent.includes("%"), "探索图只展示已到章节并保留计数");
+check($("next").querySelectorAll("p").length === 3 && $("next").querySelectorAll("button").length === 0, "初遇时只显示三个原版选项");
 const buttons = offered().buttons.length;
 await sleep(180);
 $("close").click();
@@ -78,12 +116,15 @@ await until(() => FlowState.data.seen["2:137"], "已看旅馆");
 FlowEngine.fastForward(false);
 check(!FlowState.data.seen["2:149"], "图书馆仍未收集");
 $("open").click();
-await until(() => $("picker").options.length && !$("map").hidden, "重开地图");
-function pick(id) {
-  $("picker").value = id;
-  $("picker").dispatchEvent(new Event("change", {bubbles:true}));
-}
-pick("2:149");
+await until(() => mapTest.selected === "2:137" && !$("map").hidden, "重开地图");
+await mapTest.click("2:134");
+const prompts = FlowCatalog.program[2][134][2];
+const remaining = [...$("next").querySelectorAll("p")];
+check(remaining.length === 2 && remaining.every((p,i) => p.textContent.includes(prompts[i+1]) && p.textContent.includes("未探索")), "两个未选的原文");
+check($("next").querySelectorAll("button").length === 1 && $("next").innerText.includes(byId.get("2:137").name), "只显示亲自抵达的目的地");
+check(!visited().includes("2:149") && !visited().includes("2:166") && !$("hint").textContent, "画布和右栏隐藏未走路线");
+await mapTest.full();
+await mapTest.click("2:149");
 check($("go").innerText.includes("去解锁"), "未收场景动作");
 $("go").click();
 await Promise.resolve();
@@ -91,8 +132,8 @@ $("close").click();
 await until(() => workerReplies.length, "独立窗口加载本地路线计算线程");
 check(FlowState.data.seen["2:137"] && !FlowState.data.seen["2:149"] && !FlowApp.target, "关闭流程图应取消进行中的路线查找");
 $("open").click();
-await until(() => $("picker").value === "2:137", "取消后应能在旅馆再次打开地图");
-pick("2:149");
+await until(() => mapTest.selected === "2:137", "取消后应能在旅馆再次打开地图");
+await mapTest.click("2:149");
 $("go").click();
 await until(() => here(2, 134) && document.querySelector("#flow-notice").textContent.includes("图书馆"), "回到可以改线的岔口");
 check(!FlowState.data.seen["2:149"], "打开攻略不能增加收集");
@@ -103,7 +144,7 @@ await until(() => !!FlowState.data.seen["2:149"], "已实际走进图书馆");
 FlowEngine.fastForward(false);
 check(FlowState.data.seen["2:137"] && FlowState.data.head.at(-1) === "2:134:1", "两条分支都收集，本路线为图书馆");
 $("open").click();
-await until(() => $("picker").value === "2:149" && !$("map").hidden, "最终地图");
+await until(() => mapTest.selected === "2:149" && !$("map").hidden, "最终地图");
 await until(() => {
   const canvas = $("canvas").querySelector("canvas");
   if (!canvas) return false;
@@ -119,11 +160,17 @@ const canvas = $("canvas").querySelector("canvas");
 for (const name of ["mousemove", "mousedown", "mouseup", "click"]) {
   canvas.dispatchEvent(new MouseEvent(name, {bubbles:true, clientX:xy.x, clientY:xy.y}));
 }
-check($("picker").value === "2:175", "单击连线另一端的节点应显示该节点详情");
+check(mapTest.selected === "2:175", "单击连线另一端的节点应显示该节点详情");
 $("fit").click();
 check(drawing.getZoom() < 1, "全章总览应显示整章");
 $("locate").click();
-await until(() => $("picker").value === "2:149" && drawing.getZoom() >= 0.65, "返回当前剧情");
+await until(() => mapTest.selected === "2:149" && drawing.getZoom() >= 0.65, "返回当前剧情");
+$("explore").click();
+check(mapTest.selected === "2:149" && !visited().includes("2:175") && !$("hint").textContent, "从完整图切回立即隐藏未看内容");
+$("back").click();
+check(mapTest.selected === "2:134" && $("answer").innerText.includes(prompts[1]) &&
+  $("next").querySelectorAll("p").length === 1 && $("next").querySelectorAll("button").length === 2, "改选后的实际来路与累积探索");
+localStorage.setItem(routeKey, "1");
 await until(() => $("notice").hidden, "等待提示自动收起");
 return {current:FlowState.data.current, head:FlowState.data.head, counts:$("counts").innerText,
-  window:location.href, layout:[$("map").clientWidth,$("map").clientHeight], options:$("picker").options.length};
+  window:location.href, layout:[$("map").clientWidth,$("map").clientHeight], discovered:visited().length};
