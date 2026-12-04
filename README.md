@@ -1,10 +1,8 @@
-# 潜伏之赤途 · 全剧情版
+# 潜伏之赤途
 
-**[下载最新版 Windows 完整包（64 位 ZIP）](https://github.com/crasuna/chitu-story-flow/releases/latest/download/chitu-story-flow-windows-x64.zip)** · [发行说明与 SHA-256](https://github.com/crasuna/chitu-story-flow/releases/latest) · [获取源码并构建](#从源码构建)
+久仰该游戏盛名，上手玩了以后发现只能手动存剧情非常繁琐，于是起了用 codex 开发剧情流程图辅助游玩的念头。在搜索中看到了 YaoZeyuan/chitu 这个项目，于是复用。望友好交流，共同打磨提升。
 
-将 ZIP 完整解压，进入「潜伏之赤途·全剧情版」，双击 **潜伏之赤途.exe**。游戏面向 Windows 10 / 11 x64，使用本机 Microsoft Edge WebView2 运行时离线播放。移动游戏时请复制整个文件夹。若提示游戏文件不完整，请重新完整解压。缺少运行时时，可以从启动提示打开[微软官方安装页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)。
-
-**v2.0 候选版从零开始收集。** v2.0 的手动档、自动续玩和流程图进度存放在 `%LOCALAPPDATA%\潜伏之赤途\全剧情版`。试玩版和 v1.x 使用原来的「流程图试玩版」目录，仍可用 [v1.2.0](https://github.com/crasuna/chitu-story-flow/releases/tag/v1.2.0) 续玩。
+下载 ZIP 并完整解压，进入「潜伏之赤途·全剧情版」，双击 **潜伏之赤途.exe**。游戏面向 Windows 10 / 11 x64，使用本机 Microsoft Edge WebView2 运行时离线播放。移动游戏时请复制整个文件夹。若提示游戏文件不完整，请重新完整解压。缺少运行时时，可以从启动提示打开[微软官方安装页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)。
 
 ## 玩剧情与补收集
 
