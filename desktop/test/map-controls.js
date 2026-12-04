@@ -32,5 +32,32 @@ const mapTest = (() => {
       canvas.dispatchEvent(new MouseEvent(type, {bubbles:true, clientX:spot.x, clientY:spot.y}));
     if (get("name").dataset.node !== id) throw Error("画布点击未选中 " + id + "，当前 " + get("name").dataset.node + "，坐标 " + JSON.stringify(spot));
   }
-  return {full, click, get selected() { return get("name").dataset.node; }, get graph() { return graph; }};
+  function checkOutlets(source) {
+    const check = (value, message) => { if (!value) throw Error(source + " " + message); };
+    const rows = [...get("next").querySelectorAll("[data-edge]")];
+    const items = graph.findById(source).getOutEdges().sort((a,b) =>
+      a.getModel().controlPoints[0].y - b.getModel().controlPoints[0].y);
+    check(items.length && items.length === rows.length, "出口数量");
+    check(graph.getEdges().every(e => !e.getModel().label &&
+      !e.getContainer().find(s => s.get("type") === "text")), "画布出现路线文字");
+    for (const [i,row] of rows.entries()) {
+      const item = items[i], shape = item.getKeyShape();
+      check(row.dataset.edge === item.getID() && row.tabIndex === 0, "右栏与出线次序不一致");
+      const width = shape.attr("lineWidth"), color = shape.attr("stroke");
+      const active = () => shape.attr("lineWidth") > width && shape.attr("stroke") !== color &&
+        items.every(e => e.hasState("preview") === (e === item));
+      const cleared = () => shape.attr("lineWidth") === width && shape.attr("stroke") === color &&
+        items.every(e => !e.hasState("preview"));
+      row.focus();
+      check(document.activeElement === row && active(), "聚焦未单独点亮第 " + (i+1) + " 条线");
+      row.blur();
+      check(cleared(), "失焦后未恢复");
+      row.dispatchEvent(new PointerEvent("pointerenter"));
+      check(active(), "鼠标移入未单独点亮第 " + (i+1) + " 条线");
+      row.dispatchEvent(new PointerEvent("pointerleave"));
+      check(cleared(), "鼠标移开后未恢复");
+    }
+    check(get("name").dataset.node === source, "查看路线改变了选中节点");
+  }
+  return {full, click, checkOutlets, get selected() { return get("name").dataset.node; }, get graph() { return graph; }};
 })();

@@ -9,7 +9,7 @@ window.FlowChart = (() => {
     outgoing.get(edge.from).push(edge);
     pairs.get(key).push(edge);
   }
-  const width = 180, height = 62;
+  const width = 168, height = 54, laneGap = 24;
   function layout(chapter) {
     if (chapterLayouts.has(chapter)) return chapterLayouts.get(chapter);
     const local = nodes.filter(n => n.chapter === chapter);
@@ -18,35 +18,42 @@ window.FlowChart = (() => {
     const cards = new Map(), trunks = new Map(), lanes = new Map();
     for (const id of new Set([...ids, ...paths.map(e => e.to)])) {
       const count = ids.has(id) ? outgoing.get(id)?.length || 0 : 0;
-      const room = count > 1 || (count && outgoing.get(id)[0].label) ? 184 : 0;
-      cards.set(id, {id, room, size:[width + room, Math.max(height, count * 38)]});
+      cards.set(id, {id, count, size:[width, Math.max(height, count * laneGap)]});
     }
     for (const edge of paths) {
       const key = edge.from + ">" + edge.to;
       trunks.set(key, {source:edge.from, target:edge.to});
     }
-    const dagre = new G6.Layout.dagre({rankdir:"LR", nodesep:19, ranksep:32, controlPoints:true});
+    const dagre = new G6.Layout.dagre({rankdir:"LR", nodesep:16, ranksep:20,
+      ranksepFunc:card => 20 + Math.min(card.count, 8) * 2, controlPoints:true});
     dagre.layout({nodes:[...cards.values()], edges:[...trunks.values()]});
-    for (const card of cards.values()) card.x -= card.room / 2;
-
     for (const node of local) {
-      const card = cards.get(node.id), right = card.x + width / 2;
-      // Keep exits in the vertical order of their destinations to limit line crossings.
-      const branches = [...(outgoing.get(node.id) || [])].sort((a,b) =>
-        cards.get(a.to).y - cards.get(b.to).y || cards.get(a.to).x - cards.get(b.to).x);
-      branches.forEach((edge,i) => {
+      const card = cards.get(node.id);
+      const branches = (outgoing.get(node.id) || []).map(edge => {
         const key = edge.from + ">" + edge.to, dest = cards.get(edge.to);
-        const y = card.y + (i - (branches.length - 1) / 2) * 38;
-        const end = right + (card.room || 60);
-        const lead = [{x:right + 26,y}, {x:end - 16,y}];
-        const bends = (trunks.get(key).controlPoints || []).map(p => ({x:p.x, y:p.y}));
-        // Dagre routes around the reserved label area. Start its trunk after the local exit.
-        const tail = bends.filter(p => p.x > end || p.x < card.x - width / 2);
-        if (dest.x <= card.x && !tail.length)
-          tail.push({x:end + 16,y}, {x:end + 16,y:Math.min(card.y,dest.y) - card.size[1]/2 - 28},
-            {x:dest.x - width/2 - 24,y:Math.min(card.y,dest.y) - card.size[1]/2 - 28});
-        lanes.set(edge, {id:key + "/" + (edge.tokens?.[0] || edge.label), key, lead,
-          bends:[...lead, ...tail], stub:{x:end,y}, caption:{x:(right + 26 + end - 16)/2,y:y - 4}});
+        const points = trunks.get(key).controlPoints;
+        return {edge, key, dest, points};
+      }).sort((a,b) => (a.points[0]?.y ?? a.dest.y) - (b.points[0]?.y ?? b.dest.y) ||
+        a.dest.y - b.dest.y || a.dest.x - b.dest.x);
+      branches.forEach(({edge,key,dest,points},i) => {
+        const direction = dest.x > card.x ? 1 : -1;
+        const start = card.x + direction * width / 2, end = dest.x - direction * width / 2;
+        const y = card.y + (i - (branches.length - 1) / 2) * laneGap;
+        const siblings = pairs.get(key);
+        const offset = siblings.length > 1 ? (siblings.indexOf(edge) / (siblings.length - 1) - .5) * laneGap : 0;
+        // Fan steep parallel lines apart horizontally as well, so they stay distinct beside the card.
+        const slope = Math.max(-1, Math.min(1, (dest.y - card.y) / Math.abs(dest.x - card.x)));
+        const spread = direction * slope * offset;
+        const lead = [{x:start + direction * 20 - spread,y}];
+        const bends = [...lead];
+        // Dagre alternates gaps and intermediate ranks. Cross each rank in its free horizontal lane.
+        for (let j = 1; j < points.length; j += 2) {
+          const p = points[j], half = direction * (width / 2 + 5);
+          bends.push({x:p.x-half, y:p.y+offset}, {x:p.x+half, y:p.y+offset});
+        }
+        bends.push({x:end - direction * 22 - spread, y:dest.y + offset}, {x:end - direction * 8, y:dest.y});
+        lanes.set(edge, {id:key + "/" + (edge.tokens?.[0] || edge.label), order:i, direction, lead, bends,
+          stub:{x:start + direction * 42,y}});
       });
     }
     const result = {cards, lanes};
@@ -68,10 +75,5 @@ window.FlowChart = (() => {
     return {from:edge.from, to:edge.to, label, known:full || !!data.seen[edge.to],
       state:current ? "current" : taken ? "taken" : "untraveled"};
   }
-  G6.registerEdge("story-route", {
-    getLabelStyleByPosition(cfg) {
-      return {...cfg.caption, text:cfg.label, textAlign:"center", textBaseline:"bottom"};
-    }
-  }, "polyline");
-  return {layout, describe};
+  return {layout, describe, width, height};
 })();

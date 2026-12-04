@@ -4,7 +4,7 @@ window.FlowUI = (() => {
   const listedChapters = [...new Set(nodes.map(n => n.chapter))].sort((a, b) => a - b);
   const byId = new Map(nodes.map(n => [n.id, n]));
   let root, dialog, graph, chapter = 0, picked, returnFocus, toastTimer;
-  let route, visibleEdges = [], unknown = new Map();
+  let route, visibleEdges = [], chapterEdges = [], unknown = new Map(), highlighted;
   const get = id => root.querySelector("#flow-" + id);
   const data = () => window.FlowState.data;
   const full = () => data().view === "full";
@@ -25,8 +25,8 @@ window.FlowUI = (() => {
         <dialog id="flow-warning" aria-labelledby="flow-warning-text"><p id="flow-warning-text">完整图会显示未玩剧情、结局和触发条件</p><form method="dialog"><button value="cancel" autofocus>取消</button><button value="full">查看完整图</button></form></dialog>
         <div class="flow-toolbar"><nav aria-label="章节"></nav><div id="flow-counts"></div></div>
         <div class="flow-body"><div class="flow-work"><div id="flow-canvas" role="group" tabindex="0" aria-label="剧情路线图，按左右方向键浏览本章节点"></div><p id="flow-empty" hidden>开始游戏后，这里会记录你走过的路线</p><div class="flow-tools"><button id="flow-minus" aria-label="缩小">−</button><button id="flow-plus" aria-label="放大">＋</button><button id="flow-fit">全章总览</button><button id="flow-locate">定位当前</button></div></div>
-        <aside><div class="flow-detail"><div id="flow-status"></div><h2 id="flow-name"></h2><div id="flow-trace"><p id="flow-visit"></p><button id="flow-back"></button><p id="flow-answer"></p><button id="flow-decision">上个抉择</button></div><p id="flow-hint"></p><button id="flow-go"></button></div><details class="flow-links" id="flow-from"><summary>所有来路</summary><div id="flow-prev"></div></details><div class="flow-links"><h3>后续路线</h3><div id="flow-next"></div></div></aside></div>
-        <footer><span id="flow-total"></span><span><i class="is-route"></i>本次路线</span><span><i class="is-taken"></i>走过</span><span><i class="is-untraveled"></i>未走</span><span><i class="is-current"></i>当前位置</span><span><i></i><span id="flow-legend"></span></span><small>拖动平移 · 滚轮缩放</small></footer>
+        <aside><div class="flow-detail"><div id="flow-status"></div><h2 id="flow-name"></h2><div id="flow-trace"><p id="flow-visit"></p><button id="flow-back"></button><p id="flow-answer"></p><button id="flow-decision">上个抉择</button></div><p id="flow-hint"></p><button id="flow-go"></button></div><div class="flow-links"><h3>后续路线</h3><div id="flow-next"></div></div></aside></div>
+        <footer><span id="flow-total"></span><span><i class="is-route"></i>本次路线</span><span><i class="is-taken"></i>走过</span><span><i class="is-untraveled"></i>未走</span><span><i class="is-current"></i>当前位置</span><span><i class="is-picked"></i>正在查看</span><span><i></i><span id="flow-legend"></span></span><small>拖动平移 · 滚轮缩放</small></footer>
       </section>`;
     document.body.append(root);
     dialog = get("map");
@@ -72,7 +72,7 @@ window.FlowUI = (() => {
         }
         if (e.key === "Escape") { e.preventDefault(); close(); }
         if (e.key === "Tab") {
-          const buttons = [...dialog.querySelectorAll("button:not(:disabled),summary,[tabindex='0']")].filter(el => el.getClientRects().length);
+          const buttons = [...dialog.querySelectorAll("button:not(:disabled),[tabindex='0']")].filter(el => el.getClientRects().length);
           if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons.at(-1).focus(); }
           if (!e.shiftKey && document.activeElement === buttons.at(-1)) { e.preventDefault(); buttons[0].focus(); }
         }
@@ -102,6 +102,7 @@ window.FlowUI = (() => {
     get("full").setAttribute("aria-pressed", String(full()));
     get("explore").setAttribute("aria-pressed", String(!full()));
     get("legend").textContent = full() ? "未看" : "未探索";
+    get("legend").previousElementSibling.classList.toggle("is-unknown", !full());
     visibleEdges = FlowCatalog.edges.filter(e => full() || data().seen[e.from])
       .map(edge => ({...FlowChart.describe(edge, data(), route, full()), edge}));
     const target = available.find(n => n.id === focus) || (preserveCamera && available.find(n => n.chapter === chapter)) ||
@@ -126,11 +127,36 @@ window.FlowUI = (() => {
     if (dialog.getAttribute("aria-busy") === "true" && resume !== false) return;
     dialog.removeAttribute("aria-busy");
     dialog.hidden = true;
-    graph?.destroy(); graph = null;
+    graph?.destroy(); graph = null; highlighted = null;
     if (resume !== false) { window.FlowApp.cancelJump(); window.FlowEngine.resume(); }
     if (returnFocus && returnFocus !== document.body) returnFocus.focus();
   }
-  const label = n => n.name.length > 13 ? n.name.slice(0, 12) + "…" : n.name;
+  const titleFont = '"Microsoft YaHei UI","Microsoft YaHei",sans-serif';
+  const measure = document.createElement("canvas").getContext("2d");
+  measure.font = "500 16px " + titleFont;
+  function cardTitle(node, cross) {
+    const mark = node.kind === "choice" ? "◇ " : node.kind === "ending" ? "结局 · " : "";
+    const chapter = cross ? chapters[node.chapter] + " → " : "";
+    const title = chapter + mark + node.name, available = FlowChart.width - 22;
+    if (measure.measureText(title).width <= available) return title;
+    if (node.kind === "ending" && measure.measureText(node.name).width <= available)
+      return chapter + "结局\n" + node.name;
+    let best = 1, smallest = Infinity;
+    for (let i = 1; i < title.length; i++) {
+      if (/[a-z]/i.test(title[i-1]) && /[a-z]/i.test(title[i])) continue;
+      const longest = Math.max(measure.measureText(title.slice(0,i).trim()).width,
+        measure.measureText(title.slice(i).trim()).width);
+      if (longest < smallest) { smallest = longest; best = i; }
+    }
+    return title.slice(0,best).trim() + "\n" + title.slice(best).trim();
+  }
+  G6.registerNode("story-card", {
+    afterDraw(cfg, group) {
+      if (cfg.current) group.addShape("circle", {name:"current-position", attrs:{
+        x:-FlowChart.width/2 + 10, y:-FlowChart.height/2 + 9, r:4, fill:"#a14729"
+      }});
+    }
+  }, "rect");
   function showChapter(index, focus, step, matrix) {
     chapter = index;
     const all = index == null ? nodes : nodes.filter(n => n.chapter === index);
@@ -148,61 +174,60 @@ window.FlowUI = (() => {
     get("total").textContent = "全剧收集　" + done + " / " + whole.length + "　" + Math.floor(100 * done / whole.length) + "%";
     root.querySelectorAll("[data-ch]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.ch) === index)));
     root.querySelector('[data-ch="' + index + '"]')?.scrollIntoView({block:"nearest", inline:"nearest"});
-    graph?.destroy(); graph = null;
+    graph?.destroy(); graph = null; highlighted = null;
     get("empty").hidden = !!list.length;
     get("canvas").hidden = !list.length;
     get("locate").disabled = !byId.has(data().current);
     root.querySelector(".flow-tools").hidden = !list.length;
-    root.querySelector("aside").hidden = !list.length;
+    root.querySelector("aside").classList.toggle("is-empty", !list.length);
     if (!list.length) {
       picked = null;
-      for (const id of ["name","status","hint","visit","answer","back","next","prev"]) get(id).replaceChildren();
+      for (const id of ["status","hint","visit","answer","back","next"]) get(id).replaceChildren();
+      get("name").textContent = "尚无节点";
       delete get("name").dataset.node;
       return;
     }
     const el = get("canvas");
     const ids = new Set(list.map(n => n.id));
-    const edges = visibleEdges.filter(e => ids.has(e.from));
     const {cards, lanes} = FlowChart.layout(index);
-    const exits = [...new Set(edges.filter(e => e.known && !ids.has(e.to)).map(e => e.to))].map(id => byId.get(id));
+    chapterEdges = visibleEdges.filter(e => ids.has(e.from)).map(e => ({...e, lane:lanes.get(e.edge)}));
+    const exits = [...new Set(chapterEdges.filter(e => e.known && !ids.has(e.to)).map(e => e.to))].map(id => byId.get(id));
     const stubs = [];
     unknown = new Map();
-    const lines = edges.map(e => {
-      const lane = lanes.get(e.edge), target = e.known ? e.to : "?" + lane.id;
+    const lines = chapterEdges.map(e => {
+      const lane = e.lane, target = e.known ? e.to : "?" + lane.id;
       if (!e.known) {
         unknown.set(target, e);
-        stubs.push({id:target, ...lane.stub, type:"circle", size:22, label:"?", anchorPoints:[[1,.5],[0,.5]],
-          style:{fill:"#f7f2e6", stroke:"#8a8d7f", lineDash:[3,2]}});
+        stubs.push({id:target, ...lane.stub, type:"circle", size:19, label:"?", anchorPoints:[[1,.5],[0,.5]],
+          style:{fill:"#f6f2e7", stroke:"#999b8c", lineDash:[3,2]}, labelCfg:{style:{fontSize:13,fill:"#586152"}}});
       }
       const current = e.state === "current", taken = e.state === "taken";
-      const color = current ? "#a14729" : taken ? "#467560" : "#929689";
-      return {id:lane.id, source:e.from, target, sourceAnchor:0, targetAnchor:1, state:e.state,
-        caption:lane.caption, captionText:e.label, controlPoints:e.known ? lane.bends : lane.lead,
-        style:{stroke:color, lineWidth:current ? 3.5 : taken ? 2 : 1.3, lineDash:!current && !taken ? [5,3] : [],
-          endArrow:{path:"M 0,0 L 8,4 L 8,-4 Z", fill:color, stroke:color}}};
+      const color = current ? "#a14729" : taken ? "#537665" : "#999c8d";
+      return {id:lane.id, source:e.from, target, sourceAnchor:lane.direction > 0 ? 0 : 1,
+        targetAnchor:lane.direction > 0 ? 1 : 0, state:e.state, controlPoints:e.known ? lane.bends : lane.lead,
+        size:current ? 3.5 : taken ? 2 : 1.3, style:{stroke:color, lineDash:current || taken ? [] : [4,4],
+          endArrow:{path:"M 0,0 L 6,3 L 6,-3 Z", fill:color, stroke:color}}};
     });
     graph = new G6.Graph({
       container: el, width: Math.max(100, el.clientWidth), height: Math.max(120, el.clientHeight),
       minZoom: 0.015, maxZoom: 2.5, animate: false, modes: { default: ["drag-canvas", "zoom-canvas"] },
-      defaultNode: { type: "rect", size: [180, 62], anchorPoints:[[1,.5],[0,.5]], style: { radius: 5 }, labelCfg: { style: { fontFamily: "Microsoft YaHei UI", fontSize: 13, lineHeight: 19 } } },
-      defaultEdge: { type:"story-route", style:{radius:5}, labelCfg:{style:{fontSize:12,fill:"#303e32",
-        fontFamily:"Microsoft YaHei UI",background:{fill:"#f4efe3",padding:[1,3,1,3],radius:2}}} },
-      nodeStateStyles: { inspected: { stroke: "#ab522f", lineWidth: 3 } }
+      defaultNode: {type:"story-card", size:[FlowChart.width, FlowChart.height], anchorPoints:[[1,.5],[0,.5]],
+        style:{radius:4}, labelCfg:{style:{fontFamily:titleFont, fontWeight:500, fontSize:16, lineHeight:20, fill:"#29382f"}}},
+      defaultEdge: {type:"polyline", style:{radius:4}},
+      nodeStateStyles: {inspected:{stroke:"#9c4b33", lineWidth:2.5, lineDash:[]}},
+      edgeStateStyles: {preview:{stroke:"#be5a22", lineWidth:5}}
     });
-    graph.data({ nodes: list.map(n => {
+    graph.data({nodes:[...list, ...exits].map(n => {
       const current = n.id === data().current, seen = !!data().seen[n.id];
       const {x,y} = cards.get(n.id);
-      return { id: n.id, x,y, label: label(n) + "\n" + kind(n) + " · " + status(n),
-        style: { fill: current ? "#823e2d" : seen ? "#dbe7db" : "#f7f2e6",
-          stroke: current ? "#823e2d" : seen ? "#638272" : "#96988b", lineDash: seen || current ? [] : [4, 3] },
-        labelCfg: { style: { fill: current ? "#fff9e8" : "#242f29" } } };
-    }).concat(exits.map(n => ({
-      id: n.id, x:cards.get(n.id).x, y:cards.get(n.id).y, label: "前往" + chapters[n.chapter] + "　→\n" + label(n),
-      style: { fill: "#e2e6df", stroke: "#658276" }, labelCfg: { style: { fill: "#314f40" } }
-    })), stubs), edges:lines });
+      return {id:n.id, x,y, current, label:cardTitle(n, n.chapter !== chapter),
+        style:{fill:seen ? "#e9eee3" : "#fbf8ef", stroke:seen ? "#8d9c8b" : "#adaf9f",
+          lineWidth:1, lineDash:seen || current ? [] : [4,3]}};
+    }).concat(stubs), edges:lines.sort((a,b) => a.size - b.size)});
     graph.on("node:click", e => select(unknown.get(e.item.getID())?.from || e.item.getID(), false));
     const first = focus && ids.has(focus) ? focus : list[0].id;
     graph.render();
+    graph.getEdges().forEach((item,i) => item.getContainer().set("zIndex",i));
     if (matrix) graph.get("group").setMatrix(matrix);
     select(first, !matrix, step);
     graph.paint();
@@ -211,20 +236,16 @@ window.FlowUI = (() => {
     const node = byId.get(id);
     if (!node || (!full() && !data().seen[id])) return;
     if (node.chapter !== chapter) { showChapter(node.chapter, id, step); return; }
-    if (picked !== id) window.FlowApp?.cancelJump();
+    if (picked !== id) {
+      window.FlowApp?.cancelJump();
+      root.querySelector("aside").scrollTop = 0;
+    }
     const old = picked && graph.findById(picked);
     if (old) graph.clearItemStates(old, ["inspected"]);
-    if (old && picked !== id) for (const line of old.getOutEdges()) {
-      if (line.getModel().label) graph.updateItem(line, {label:""});
-    }
     picked = id;
     const item = graph.findById(id);
     if (item) {
       graph.setItemState(item, "inspected", true);
-      for (const line of item.getOutEdges()) {
-        const text = line.getModel().captionText;
-        if (text) graph.updateItem(line, {label:text.length > 13 ? text.slice(0,12) + "…" : text});
-      }
       if (center) {
         if (graph.getZoom() < 0.65) graph.zoomTo(1);
         graph.focusItem(item, false);
@@ -238,36 +259,49 @@ window.FlowUI = (() => {
     get("hint").hidden = !full();
     get("hint").textContent = full() ? (node.hint || "") + (node.verdicts && !collected(node) ? "　看到这条路线的收尾画面时计入结局收集。" : "") : "";
     get("go").textContent = data().seen[id] ? "从这里继续　→" : "去解锁　→";
-    for (const forward of [true, false]) {
-      const box = get(forward ? "next" : "prev");
-      box.replaceChildren();
-      for (const edge of visibleEdges) {
-        if ((forward ? edge.from : edge.to) !== id) continue;
-        const dest = byId.get(forward ? edge.to : edge.from);
-        if (forward && !edge.known) {
-          const option = document.createElement("p");
-          option.textContent = edge.label ? edge.label + "　·　未探索" : "？　未探索";
-          box.append(option); continue;
-        }
-        if (!dest) continue;
-        const title = (dest.chapter !== chapter ? chapters[dest.chapter] + " · " : "") + dest.name;
-        const button = document.createElement("button");
-        button.dataset.route = edge.state;
-        button.title = {current:"本次路线", taken:"曾经走过", untraveled:"尚未走过"}[edge.state];
-        button.textContent = forward ? (edge.label ? edge.label + "　→　" : "→　") + title :
-          title + (edge.label ? "　·　" + edge.label : "");
-        button.onclick = () => select(dest.id, true); box.append(button);
+    const box = get("next");
+    box.replaceChildren();
+    preview(null);
+    const exits = chapterEdges.filter(e => e.from === id).sort((a,b) => a.lane.order - b.lane.order);
+    for (const edge of exits) {
+      const dest = byId.get(edge.to);
+      const row = document.createElement(edge.known ? "button" : "p");
+      row.tabIndex = 0;
+      row.dataset.edge = edge.lane.id;
+      row.dataset.route = edge.state;
+      row.title = {current:"本次路线", taken:"曾经走过", untraveled:"尚未走过"}[edge.state];
+      const title = edge.known ? (dest.chapter !== chapter ? chapters[dest.chapter] + " · " : "") + dest.name : "未探索";
+      row.textContent = edge.label || title;
+      if (edge.label) {
+        const to = document.createElement("small");
+        to.textContent = "→ " + title;
+        row.append(to);
       }
-      if (forward && !full()) {
-        for (const option of Object.values(data().menus[id] || {})) {
-          if (!option.tried || visibleEdges.some(e => e.from === id && e.label === option.label)) continue;
-          const chosen = document.createElement("p");
-          chosen.textContent = option.label + "　·　已选";
-          box.append(chosen);
-        }
-      }
-      if (forward && !box.childElementCount) box.textContent = full() ? "这条路线在此结束。" : "尚无已探索的后续路线。";
-      if (!forward) get("from").hidden = !box.childElementCount;
+      if (edge.known) row.onclick = () => select(dest.id, true);
+      row.onpointerenter = row.onfocus = () => preview(row.dataset.edge);
+      row.onpointerleave = () => preview(box.contains(document.activeElement) ? document.activeElement.dataset.edge : null);
+      row.onblur = () => preview(box.querySelector("[data-edge]:hover")?.dataset.edge);
+      box.append(row);
+    }
+    if (!full()) for (const option of Object.values(data().menus[id] || {})) {
+      if (!option.tried || exits.some(e => e.label === option.label)) continue;
+      const chosen = document.createElement("p");
+      chosen.textContent = option.label + "　·　已选";
+      box.append(chosen);
+    }
+    if (!box.childElementCount) box.textContent = full() ? "这条路线在此结束。" : "尚无已探索的后续路线。";
+  }
+  function preview(id) {
+    const item = id && graph?.findById(id);
+    if (highlighted === item) return;
+    if (highlighted) {
+      graph.setItemState(highlighted, "preview", false);
+      highlighted.getContainer().getParent().sort();
+    }
+    highlighted = item;
+    if (item) {
+      item.toFront();
+      graph.setItemState(item, "preview", true);
     }
   }
   function showTrace(node, step) {

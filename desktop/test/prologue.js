@@ -45,7 +45,7 @@ if (localStorage.getItem(routeKey)) {
   await mapTest.click("2:134");
   check(visited().includes("2:137") && visited().includes("2:149") &&
     $("next").querySelectorAll("p").length === 1, "两次到访和剩余一条未探索选项均已保存");
-  const bold = drawing.getEdges().filter(e => e.getModel().source === "2:134" && e.getModel().style.lineWidth > 2);
+  const bold = drawing.getEdges().filter(e => e.getModel().source === "2:134" && e.getKeyShape().attr("lineWidth") > 2);
   check(bold.length === 1 && bold[0].getModel().target === "2:149", "重开后的本次路线指向图书馆");
   FlowUI.close();
   check(await FlowApp.continueGame(), "继续图书馆路线");
@@ -63,7 +63,7 @@ if (localStorage.getItem(routeKey)) {
 }
 check(!$("empty").hidden && !document.querySelector("[data-ch]") && !document.querySelector("#flow-canvas canvas"), "初次打开应为空地图");
 check($("total").textContent.includes("0 / 317") && $("counts").textContent.includes("0%"), "空地图也应显示全剧进度");
-check(!$("picker") && !$("missing"), "已移除两个定位控件");
+check(!$("picker") && !$("missing") && !$("from") && !$("prev"), "已移除旧定位控件和所有来路面板");
 $("full").click();
 check($("warning").open && $("warning").innerText.includes("完整图会显示未玩剧情、结局和触发条件"), "首次确认剧透");
 const dismissed = new Promise(done => $("warning").addEventListener("close", done, {once:true}));
@@ -82,6 +82,12 @@ for (const tab of tabs) {
   tab.click();
   const local = FlowCatalog.nodes.filter(n => n.chapter === Number(tab.dataset.ch));
   check(local.every(n => visited().includes(n.id)), "章节节点数 " + tab.textContent);
+  for (const item of drawing.getNodes()) {
+    const title = item.getContainer().find(s => s.get("type") === "text");
+    check(title.attr("fontSize") === 16 && title.attr("text").split("\n").length <= 2 &&
+      title.getBBox().width < FlowChart.width - 8 && title.getBBox().height < FlowChart.height &&
+      !/· (已看|未看|当前位置)/.test(title.attr("text")), "标题尺寸或状态文字 " + item.getID());
+  }
 }
 const cross = FlowCatalog.edges.find(e => byId.get(e.from).chapter === 3 && byId.get(e.to).chapter === 4);
 document.querySelector("[data-ch='3']").click();
@@ -120,10 +126,20 @@ await until(() => mapTest.selected === "2:137" && !$("map").hidden, "重开地�
 await mapTest.click("2:134");
 const prompts = FlowCatalog.program[2][134][2];
 const remaining = [...$("next").querySelectorAll("p")];
-check(remaining.length === 2 && remaining.every((p,i) => p.textContent.includes(prompts[i+1]) && p.textContent.includes("未探索")), "两个未选的原文");
+check(remaining.length === 2 && prompts.slice(1).every(text => remaining.some(p =>
+  p.firstChild.textContent === text && p.textContent.includes("未探索"))), "两个未选的原文");
 check($("next").querySelectorAll("button").length === 1 && $("next").innerText.includes(byId.get("2:137").name), "只显示亲自抵达的目的地");
 check(!visited().includes("2:149") && !visited().includes("2:166") && !$("hint").textContent, "画布和右栏隐藏未走路线");
+mapTest.checkOutlets("2:134");
+const nightGeometry = () => {
+  const fork = drawing.findById("2:134"), {x,y} = fork.getModel();
+  return JSON.stringify([drawing.getZoom(), drawing.getClientByPoint(x,y),
+    fork.getOutEdges().map(e => [e.getID(), e.getModel().controlPoints[0]]).sort()]);
+};
+const beforeView = nightGeometry();
 await mapTest.full();
+check(nightGeometry() === beforeView, "揭开完整图后岔口、三个出口和镜头应留在原位");
+mapTest.checkOutlets("2:134");
 await mapTest.click("2:149");
 check($("go").innerText.includes("去解锁"), "未收场景动作");
 $("go").click();
@@ -148,11 +164,13 @@ await until(() => mapTest.selected === "2:149" && !$("map").hidden, "最终地�
 await until(() => {
   const canvas = $("canvas").querySelector("canvas");
   if (!canvas) return false;
-  const colors = canvas.getContext("2d").getImageData(canvas.width / 2 - 45, canvas.height / 2 - 15, 90, 30).data;
-  for (let i = 0; i < colors.length; i += 4) {
-    if (colors[i] === 130 && colors[i+1] === 62 && colors[i+2] === 45 && colors[i+3] === 255) return true;
-  }
-  return false;
+  const item = drawing.findById("2:149"), mark = item.getContainer().find(s => s.get("name") === "current-position");
+  if (!mark || !item.hasState("inspected")) return false;
+  const {x,y} = item.getModel(), center = drawing.getCanvasByPoint(x,y);
+  if (Math.abs(center.x - canvas.clientWidth/2) > 1 || Math.abs(center.y - canvas.clientHeight/2) > 1) return false;
+  const dot = drawing.getCanvasByPoint(x + mark.attr("x"), y + mark.attr("y"));
+  const color = canvas.getContext("2d").getImageData(dot.x*canvas.width/canvas.clientWidth, dot.y*canvas.height/canvas.clientHeight, 1, 1).data;
+  return color[0] === 161 && color[1] === 71 && color[2] === 41 && color[3] === 255;
 }, "图书馆的当前位置卡片应渲染在地图中央");
 const dest = drawing.findById("2:175").getModel();
 const xy = drawing.getClientByPoint(dest.x, dest.y);

@@ -21,7 +21,7 @@ async function answer(at, index) {
 function geometry() {
   const graph = mapTest.graph, node = graph.findById(fork).getModel();
   return JSON.stringify([node.x, node.y, graph.getClientByPoint(node.x,node.y), graph.getZoom(),
-    lines().map(e => [e.id, e.controlPoints, e.caption])]);
+    lines().map(e => [e.id, e.controlPoints])]);
 }
 await FlowState.ready;
 await wait(() => Main.LOADCOMPLETE && UIManager._instance?.parent, "启动");
@@ -37,14 +37,15 @@ for (const choice of [0,1]) {
   await FlowUI.open();
   await mapTest.click(fork);
   const shown = lines();
-  check(shown.length === 2 && shown.every(e => e.target === dest) && shown[0].caption.y !== shown[1].caption.y,
-    "两种回答应有各自的出线和标签位置");
+  check(shown.length === 2 && shown.every(e => e.target === dest) &&
+    shown[0].controlPoints[0].y !== shown[1].controlPoints[0].y, "两种回答应有各自的出线");
+  mapTest.checkOutlets(fork);
   const opts = FlowCatalog.program[sid][pos][2];
   for (const [i,caption] of opts.entries()) {
-    const line = shown.find(e => e.captionText === caption);
-    check(line?.label && line.state === (choice === i ? "current" : choice ? "taken" : "untraveled"),
+    const row = [...get("next").children].find(r => r.firstChild.textContent === caption);
+    const line = row && shown.find(e => e.id === row.dataset.edge);
+    check(line?.id.endsWith("/" + fork + ":" + i) && line.state === (choice === i ? "current" : choice ? "taken" : "untraveled"),
       "选项状态错误 " + i + "/" + choice);
-    check(get("next").textContent.includes(caption), "右栏原文缺失");
   }
   if (!choice) {
     get("go").click();
@@ -63,5 +64,28 @@ check(mapTest.graph.getNodes().length >= localCount, "缺少完整图节点");
 get("explore").click();
 check(geometry() === before, "切回探索图后镜头或出线移动");
 await mapTest.full();
+mapTest.checkOutlets(fork);
+const source = mapTest.graph.findById(fork), current = mapTest.graph.findById(dest);
+check(current.getModel().x - source.getModel().x - FlowChart.width < FlowChart.width &&
+  !current.hasState("inspected") && source.hasState("inspected") &&
+  current.getContainer().find(s => s.get("name") === "current-position"), "短分叉、实心当前位置和查看描边");
+if (fifth) {
+  const dense = "60:168";
+  await mapTest.click(dense);
+  const outlets = mapTest.graph.findById(dense).getOutEdges();
+  check(outlets.length === 7, "第五章七出口");
+  for (const edge of outlets) {
+    const otherCards = mapTest.graph.getNodes().filter(n => n !== edge.getSource() && n !== edge.getTarget())
+      .map(n => n.getBBox());
+    const path = edge.getKeyShape(), samples = Math.ceil(path.getTotalLength() / 4);
+    for (let i = 1; i < samples; i++) {
+      const {x,y} = path.getPoint(i / samples);
+      check(!otherCards.some(b => x > b.minX && x < b.maxX && y > b.minY && y < b.maxY),
+        "密集出线穿过其他剧情卡 " + edge.getID());
+    }
+  }
+  mapTest.checkOutlets(dense);
+  await mapTest.click(fork);
+}
 await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
 return {chapter:fifth ? 5 : 1, localCount, fork, dest, states:lines().map(e=>e.state), stableCamera:true};

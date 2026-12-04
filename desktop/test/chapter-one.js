@@ -68,10 +68,12 @@ await FlowUI.open();
 await mapTest.click("9:272");
 const exits = () => mapTest.graph.getEdges().map(line => line.getModel()).filter(line => line.source === "9:272");
 verify(exits().length === 2 && exits().some(line => line.target.startsWith("?")) &&
-  exits().every(line => !line.captionText) && !document.getElementById("flow-next").textContent.includes("友好度"), "探索图保留两个数值出口并遮住门槛");
+  exits().every(line => !line.label) && !document.getElementById("flow-next").textContent.includes("友好度"), "探索图保留两个数值出口并遮住门槛");
 await mapTest.full();
-verify(exits().length === 2 && exits().every(line => line.label.includes("8")) &&
-  document.getElementById("flow-next").textContent.includes("友好度不足 8"), "完整图显示两个真实条件");
+const conditions = FlowCatalog.edges.filter(e => e.from === "9:272").map(e => e.label);
+verify(exits().length === 2 && exits().every(line => !line.label) &&
+  conditions.every(text => text.includes("8") && document.getElementById("flow-next").textContent.includes(text)),
+  "完整图的两个真实条件只出现在右栏");
 document.getElementById("flow-explore").click();
 FlowUI.close();
 await jump("9:255");

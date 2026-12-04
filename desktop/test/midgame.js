@@ -56,7 +56,7 @@ async function checkCorridor(parent, option) {
   await FlowUI.open();
   const bold = graph.getEdges().filter(item => {
     const edge = item.getModel();
-    return edge.target === "14:8" && edge.style.lineWidth > 2;
+    return edge.target === "14:8" && item.getKeyShape().attr("lineWidth") > 2;
   });
   check(bold.length === 1 && bold[0].getModel().source === parent, "仅本次走廊入线加粗");
   const saved = FlowState.data.resume.key, trail = FlowState.data.trail.join(",");
