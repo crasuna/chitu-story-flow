@@ -28,7 +28,8 @@ await wait(() => Main.LOADCOMPLETE && UIManager._instance?.parent, "启动");
 game.gameMainData.System.StartStoryId = sid;
 check(FlowEngine.restart(), "开始本章");
 FlowEngine.fastForward(true);
-if (fifth) await answer(86,0);
+// The native menu accepts “我明白了。” after the three questions have been heard.
+if (fifth) for (const index of [0,1,2,3]) await answer(86,index);
 for (const choice of [0,1]) {
   await answer(pos,choice);
   await wait(() => FlowState.data.current === dest, "汇入同一幕");
