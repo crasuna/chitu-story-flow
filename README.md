@@ -1,12 +1,10 @@
 # 潜伏之赤途 · 全剧情版
 
-**[下载 Windows 完整版 ZIP（64 位，v1.1.0）](https://github.com/crasuna/chitu-story-flow/releases/download/v1.1.0/chitu-story-flow-v1.1.0-windows-x64.zip)** · [发行说明与 SHA-256](https://github.com/crasuna/chitu-story-flow/releases/tag/v1.1.0) · [获取源码并构建](#从源码构建)
+**[下载最新版 Windows 完整包（64 位 ZIP）](https://github.com/crasuna/chitu-story-flow/releases/latest/download/chitu-story-flow-windows-x64.zip)** · [发行说明与 SHA-256](https://github.com/crasuna/chitu-story-flow/releases/latest) · [获取源码并构建](#从源码构建)
 
 将 ZIP 完整解压，进入「潜伏之赤途·全剧情版」，双击 **潜伏之赤途.exe**。游戏使用本机 Microsoft Edge WebView2 运行时，在独立窗口中离线播放。移动游戏时请复制整个文件夹。从 v1.0.0 或流程图试玩版升级时，先退出旧窗口，再在新版标题画面点 **继续上次**。原来的手动存档也能从游戏的读档菜单打开。
 
 ## 玩剧情与补收集
-
-以下为当前源码构建版的玩法。上方的 v1.1.0 下载包仍使用旧版流程图。
 
 序章到终章共 8 章，地图有 551 个节点。不同回答即使进入同一幕，也各有一条分支线。226 个剧情分支和 91 个结局计入收集，234 个抉择可用于定位和改选。
 
